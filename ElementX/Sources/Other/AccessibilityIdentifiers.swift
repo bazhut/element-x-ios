@@ -25,10 +25,12 @@ enum A11yIdentifiers {
     static let authenticationStartScreen = AuthenticationStartScreen()
     static let reportContent = ReportContent()
     static let joinRoomScreen = JoinRoomScreen()
+    static let remoteLogoutScreen = RemoteLogoutScreen()
     static let roomScreen = RoomScreen()
     static let roomDetailsScreen = RoomDetailsScreen()
     static let roomNotificationSettingsScreen = RoomNotificationSettingsScreen()
     static let roomRolesAndPermissionsScreen = RoomRolesAndPermissionsScreen()
+    static let roomSelectionScreen = RoomSelectionScreen()
     static let secureBackupScreen = SecureBackupScreen()
     static let secureBackupKeyBackupScreen = SecureBackupKeyBackupScreen()
     static let secureBackupLogoutConfirmationScreen = SecureBackupLogoutConfirmationScreen()
@@ -212,6 +214,15 @@ enum A11yIdentifiers {
         let favourite = "room_details-favourite"
     }
     
+    struct RemoteLogoutScreen {
+        let done = "remote_logout-done"
+        
+        let accountPrefix = "remote_logout-account"
+        func account(_ userID: String) -> String {
+            "\(accountPrefix):\(userID)"
+        }
+    }
+    
     struct RoomMemberDetailsScreen {
         let ignore = "room_member_details-ignore"
         let unignore = "room_member_details-unignore"
@@ -226,6 +237,13 @@ enum A11yIdentifiers {
         let administrators = "room_roles_and_permissions-administrators"
         let moderators = "room_roles_and_permissions-moderators"
         let permissions = "room_roles_and_permissions-permissions"
+    }
+    
+    struct RoomSelectionScreen {
+        let roomNamePrefix = "room_selection_screen-room_name"
+        func roomName(_ name: String) -> String {
+            "\(roomNamePrefix):\(name)"
+        }
     }
     
     struct SecureBackupScreen {

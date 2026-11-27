@@ -101,6 +101,8 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     private var callScreenPictureInPictureController: AVPictureInPictureController?
     private var callScreenCancellable: AnyCancellable?
     
+    private var remoteLogoutFlowCoordinator: RemoteLogoutFlowCoordinator?
+    
     private var cancellables = Set<AnyCancellable>()
     
     private let actionsSubject: PassthroughSubject<RootFlowCoordinatorAction, Never> = .init()
@@ -381,8 +383,8 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         
         // Shown after the transition, as stopping a user session flow retracts every indicator.
         switch error {
-        case .remoteLogout:
-            break // Show the Device Removed Remotely screen.
+        case .remoteLogout(let userSessionDetails):
+            startRemoteLogoutFlow(userSessionDetails: userSessionDetails)
         case .failedRestoringSession:
             showLoginErrorToast()
         case .none:
@@ -525,12 +527,20 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         }
         
         minimizeFullScreenCall()
+        
+        if case .share(let payload) = appRoute, payload.roomID == nil {
+            presentShareRoomSelection(for: payload, animated: animated)
+            return
+        }
+        
+        navigationRootCoordinator.setSheetCoordinator(nil)
         userSessionFlowCoordinator?.handleAppRoute(appRoute, animated: animated)
     }
     
     private func stopUserSessionFlow() {
         actionsSubject.send(.closeSecondaryWindows)
         userIndicatorController.retractAllIndicators()
+        navigationRootCoordinator.setSheetCoordinator(nil)
         userSessionFlowCoordinator = nil
     }
     
@@ -548,6 +558,69 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         
         // The account's restoration moves on to its flow again, or its removal to the next account or authentication.
         Task { await userSessionManager.clearCaches(userID: userID) }
+    }
+    
+    /// Shows the accounts that the server logged out in a fullscreen cover above every account's screens.
+    private func startRemoteLogoutFlow(userSessionDetails: UserSessionDetails) {
+        if let remoteLogoutFlowCoordinator {
+            remoteLogoutFlowCoordinator.appendAdditionalSession(userSessionDetails)
+            return
+        }
+        
+        let rootCoordinator = NavigationRootCoordinator()
+        let coordinator = RemoteLogoutFlowCoordinator(userSessionDetails: userSessionDetails, navigationRootCoordinator: rootCoordinator)
+        coordinator.actionsPublisher
+            .sink { [weak self] action in
+                switch action {
+                case .complete:
+                    self?.navigationRootCoordinator.setFullScreenCoverCoordinator(nil)
+                }
+            }
+            .store(in: &cancellables)
+        
+        remoteLogoutFlowCoordinator = coordinator
+        coordinator.start()
+        
+        navigationRootCoordinator.setFullScreenCoverCoordinator(rootCoordinator) { [weak self] in
+            self?.remoteLogoutFlowCoordinator = nil
+        }
+    }
+    
+    // MARK: - Sharing
+    
+    /// Shows the share sheet above the shown account's screens, to pick the room the payload is shared to.
+    private func presentShareRoomSelection(for payload: ShareExtensionPayload, animated: Bool) {
+        userSessionFlowCoordinator?.clearRoute(animated: animated)
+        
+        guard let userSession = userSessionManager.activeSession else {
+            MXLog.error("Cannot present the share sheet without an active session.")
+            return
+        }
+        
+        let coordinator = RoomSelectionScreenCoordinator(parameters: .init(userSession: userSession,
+                                                                           roomSummaryProvider: userSession.clientProxy.alternateRoomSummaryProvider))
+        coordinator.actionsPublisher
+            .sink { [weak self] action in
+                guard let self else { return }
+                
+                switch action {
+                case .dismiss:
+                    navigationRootCoordinator.setSheetCoordinator(nil)
+                case .confirm(let roomID):
+                    completeShare(payload, roomID: roomID, animated: animated)
+                }
+            }
+            .store(in: &cancellables)
+        
+        let stackCoordinator = NavigationStackCoordinator()
+        stackCoordinator.setRootCoordinator(coordinator)
+        navigationRootCoordinator.setSheetCoordinator(stackCoordinator, animated: animated)
+    }
+    
+    /// Finishes a share once its room is known, handing it to the shown account's screens.
+    private func completeShare(_ payload: ShareExtensionPayload, roomID: String, animated: Bool) {
+        navigationRootCoordinator.setSheetCoordinator(nil)
+        userSessionFlowCoordinator?.handleAppRoute(.share(payload.withRoomID(roomID)), animated: animated)
     }
     
     // MARK: - Calls

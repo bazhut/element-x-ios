@@ -33,6 +33,7 @@ struct TimelineItemMenuActions {
             .init(key: "❤️", symbol: .heart)
         ]
         
+        // Custom images (`mxc://` keys) are shown with their image, see `TimelineItemMenuReaction.imageURL`.
         frequentlyUsed.append(contentsOf: emojiProvider.frequentlyUsedSystemEmojis().map { TimelineItemMenuReaction(key: $0, symbol: .heart) })
         
         reactions = if isReactable {

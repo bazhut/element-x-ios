@@ -86,6 +86,23 @@ class RootFlowCoordinatorUITests: XCTestCase {
         XCTAssertFalse(app.buttons[A11yIdentifiers.settingsScreen.otherAccount("@bob:client.com")].exists)
     }
     
+    func testRemoteLogout() {
+        let app = Application.launch(.rootFlowRemoteLogout)
+        
+        let doneButton = app.buttons[A11yIdentifiers.remoteLogoutScreen.done]
+        XCTAssertTrue(doneButton.waitForExistence(timeout: 5.0))
+        XCTAssertTrue(app.staticTexts[A11yIdentifiers.remoteLogoutScreen.account("@mock:client.com")].exists)
+        doneButton.tap()
+        
+        XCTAssertTrue(app.staticTexts[A11yIdentifiers.remoteLogoutScreen.account("@bob:client.com")].waitForExistence(timeout: 2.0),
+                      "The next account logged out by the server should be shown once the first is done.")
+        doneButton.tap()
+        
+        XCTAssertTrue(app.buttons[A11yIdentifiers.authenticationStartScreen.signIn].waitForExistence(timeout: 5.0),
+                      "Authentication should be shown once every logged out account is done.")
+        XCTAssertFalse(doneButton.exists)
+    }
+    
     func testElementCall() {
         let app = Application.launch(.rootFlowSignedIn)
         
@@ -100,6 +117,20 @@ class RootFlowCoordinatorUITests: XCTestCase {
         
         let joinButton = app.buttons["Continue"]
         XCTAssert(joinButton.waitForExistence(timeout: 10))
+    }
+    
+    func testShare() {
+        let app = Application.launch(.rootFlowShare)
+        
+        let roomName = "Foundation 🔭🪐🌌"
+        let room = app.descendants(matching: .any).matching(identifier: A11yIdentifiers.roomSelectionScreen.roomName(roomName)).firstMatch
+        XCTAssertTrue(room.waitForExistence(timeout: 5.0), "Sharing without a room should show the share sheet.")
+        room.tap()
+        app.buttons["Share"].tap()
+        
+        XCTAssertTrue(app.buttons[roomName].waitForExistence(timeout: 5.0), "Picking a room should open it.")
+        let composer = app.textViews.matching(NSPredicate(format: "value CONTAINS 'Shared from another app'")).firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 5.0), "The shared text should be in the room's composer.")
     }
     
     // MARK: - Helpers

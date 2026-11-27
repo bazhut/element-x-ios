@@ -157,28 +157,31 @@ struct RootFlowCoordinatorTests {
         
         #expect(navigationRootCoordinator.rootCoordinator is NavigationTabCoordinator<UserSessionFlowCoordinator.HomeTab>)
         #expect(navigationRootCoordinator.rootCoordinator !== aliceRootCoordinator)
+        #expect(remoteLogoutScreenCoordinator == nil)
     }
     
-    @Test("Removing the shown account waits while another account is still restoring")
-    func shownAccountRemovalWhileRestoring() {
+    @Test("The server logging out the shown account tells the user, while waiting for another account to restore")
+    func shownAccountRemoteLogoutWhileRestoring() {
         rootFlowCoordinator.handleAppRoute(.roomList, animated: false)
         let aliceRootCoordinator = navigationRootCoordinator.rootCoordinator
         
         userSessionManager.activeSession = nil
         userSessionManager.userIDs = ["@bob:matrix.org"]
-        userSessionManagerCallbacks.send(.didRemoveAccount(userID: "@alice:matrix.org", error: .remoteLogout))
+        userSessionManagerCallbacks.send(.didRemoveAccount(userID: "@alice:matrix.org", error: .remoteLogout(.init(userProfile: .mockAlice, unreadCount: 0, mediaProvider: MediaProviderMock(.init())))))
         
         #expect(navigationRootCoordinator.rootCoordinator === aliceRootCoordinator)
+        #expect(remoteLogoutScreenCoordinator != nil)
     }
     
-    @Test("Removing an account that isn't shown leaves the root untouched")
-    func backgroundAccountRemoval() {
+    @Test("The server logging out an account that isn't shown tells the user, leaving the shown account in place")
+    func backgroundAccountRemoteLogout() {
         rootFlowCoordinator.handleAppRoute(.roomList, animated: false)
         let rootCoordinator = navigationRootCoordinator.rootCoordinator
         
-        userSessionManagerCallbacks.send(.didRemoveAccount(userID: "@bob:matrix.org", error: .remoteLogout))
+        userSessionManagerCallbacks.send(.didRemoveAccount(userID: "@bob:matrix.org", error: .remoteLogout(.init(userProfile: .mockBob, unreadCount: 0, mediaProvider: MediaProviderMock(.init())))))
         
         #expect(navigationRootCoordinator.rootCoordinator === rootCoordinator)
+        #expect(remoteLogoutScreenCoordinator != nil)
     }
     
     // MARK: Authentication
@@ -306,6 +309,74 @@ struct RootFlowCoordinatorTests {
         #expect(aliceCallService.minimizeCallCalled)
     }
     
+    // MARK: Sharing
+    
+    @Test("Sharing without a room asks which room to share to, above the shown account's screens")
+    func shareWithoutRoom() throws {
+        rootFlowCoordinator.handleAppRoute(.roomList, animated: false)
+        rootFlowCoordinator.handleAppRoute(.share(.text(roomID: nil, text: "Important text")), animated: false)
+        
+        let stackCoordinator = try #require(navigationRootCoordinator.sheetCoordinator as? NavigationStackCoordinator)
+        #expect(stackCoordinator.rootCoordinator is RoomSelectionScreenCoordinator)
+        #expect(chatsSplitCoordinator?.sheetCoordinator == nil)
+    }
+    
+    @Test("Sharing while Settings is open closes Settings and shows the share sheet")
+    func shareWhileSettingsOpen() throws {
+        rootFlowCoordinator.handleAppRoute(.roomList, animated: false)
+        rootFlowCoordinator.handleAppRoute(.settings, animated: false)
+        let tabCoordinator = try #require(navigationRootCoordinator.rootCoordinator as? NavigationTabCoordinator<UserSessionFlowCoordinator.HomeTab>)
+        #expect((tabCoordinator.sheetCoordinator as? NavigationStackCoordinator)?.rootCoordinator is SettingsScreenCoordinator)
+        
+        rootFlowCoordinator.handleAppRoute(.share(.text(roomID: nil, text: "Important text")), animated: false)
+        
+        #expect(tabCoordinator.sheetCoordinator == nil)
+        let stackCoordinator = try #require(navigationRootCoordinator.sheetCoordinator as? NavigationStackCoordinator)
+        #expect(stackCoordinator.rootCoordinator is RoomSelectionScreenCoordinator)
+    }
+    
+    @Test("Sharing with a room open closes the room and shows the share sheet")
+    func shareWithRoomOpen() async throws {
+        rootFlowCoordinator.handleAppRoute(.roomList, animated: false)
+        rootFlowCoordinator.handleAppRoute(.room(roomID: roomID, via: []), userID: "@alice:matrix.org", awaitsRoom: false, animated: false)
+        let splitCoordinator = try #require(chatsSplitCoordinator)
+        let deferred = deferFulfillment(splitCoordinator.observe(\.detailRootCoordinatorID)) { $0 != nil }
+        try await deferred.fulfill()
+        #expect((splitCoordinator.detailCoordinator as? NavigationStackCoordinator)?.rootCoordinator is RoomScreenCoordinator)
+        
+        rootFlowCoordinator.handleAppRoute(.share(.text(roomID: nil, text: "Important text")), animated: false)
+        
+        #expect(splitCoordinator.detailCoordinator == nil)
+        let stackCoordinator = try #require(navigationRootCoordinator.sheetCoordinator as? NavigationStackCoordinator)
+        #expect(stackCoordinator.rootCoordinator is RoomSelectionScreenCoordinator)
+    }
+    
+    @Test("The share sheet closes when the shown account's screens are replaced")
+    func shareSheetClosesWithFlow() {
+        rootFlowCoordinator.handleAppRoute(.roomList, animated: false)
+        rootFlowCoordinator.handleAppRoute(.share(.text(roomID: nil, text: "Important text")), animated: false)
+        #expect(navigationRootCoordinator.sheetCoordinator != nil)
+        
+        userSessionManagerCallbacks.send(.didSelectAccount(userID: "@alice:matrix.org"))
+        
+        #expect(navigationRootCoordinator.sheetCoordinator == nil)
+    }
+    
+    @Test("A route handed to the shown account's screens closes the share sheet")
+    func routeClosesShareSheet() async throws {
+        rootFlowCoordinator.handleAppRoute(.roomList, animated: false)
+        rootFlowCoordinator.handleAppRoute(.share(.text(roomID: nil, text: "Important text")), animated: false)
+        #expect(navigationRootCoordinator.sheetCoordinator != nil)
+        
+        rootFlowCoordinator.handleAppRoute(.room(roomID: roomID, via: []), userID: "@alice:matrix.org", awaitsRoom: false, animated: false)
+        #expect(navigationRootCoordinator.sheetCoordinator == nil)
+        
+        let splitCoordinator = try #require(chatsSplitCoordinator)
+        let deferredRoom = deferFulfillment(splitCoordinator.observe(\.detailRootCoordinatorID)) { $0 != nil }
+        try await deferredRoom.fulfill()
+        #expect((splitCoordinator.detailCoordinator as? NavigationStackCoordinator)?.rootCoordinator is RoomScreenCoordinator)
+    }
+    
     // MARK: - Helpers
     
     /// Signs Bob in alongside Alice, returning his call service.
@@ -326,6 +397,12 @@ struct RootFlowCoordinatorTests {
     
     private func presentWebCall(userID: String, roomID: String) {
         callManagerActions.send(.callScreen(.present(userID: userID, kind: .webView(.mock(roomID: roomID)))))
+    }
+    
+    /// The remote logout screen shown in the root's fullscreen cover, if any.
+    private var remoteLogoutScreenCoordinator: RemoteLogoutScreenCoordinator? {
+        let fullScreenCoverCoordinator = navigationRootCoordinator.fullScreenCoverCoordinator as? NavigationRootCoordinator
+        return fullScreenCoverCoordinator?.rootCoordinator as? RemoteLogoutScreenCoordinator
     }
     
     private var chatsSplitCoordinator: NavigationSplitCoordinator? {

@@ -2547,6 +2547,11 @@ nonisolated class ClientProxyMock: ClientProxyProtocol, @unchecked Sendable {
         set(value) { underlyingAlternateRoomSummaryProvider = value }
     }
     nonisolated(unsafe) var underlyingAlternateRoomSummaryProvider: RoomSummaryProviderProtocol!
+    var globalSearchSummaryProvider: RoomSummaryProviderProtocol {
+        get { return underlyingGlobalSearchSummaryProvider }
+        set(value) { underlyingGlobalSearchSummaryProvider = value }
+    }
+    nonisolated(unsafe) var underlyingGlobalSearchSummaryProvider: RoomSummaryProviderProtocol!
     var staticRoomSummaryProvider: StaticRoomSummaryProviderProtocol {
         get { return underlyingStaticRoomSummaryProvider }
         set(value) { underlyingStaticRoomSummaryProvider = value }
@@ -3347,6 +3352,48 @@ nonisolated class ClientProxyMock: ClientProxyProtocol, @unchecked Sendable {
             return roomSummaryForIdentifierClosure(identifier)
         } else {
             return roomSummaryForIdentifierReturnValue
+        }
+    }
+    //MARK: - imagePackProvider
+
+    private let imagePackProviderRoomIDCallsCountLock = NSLock()
+    private nonisolated(unsafe) var imagePackProviderRoomIDUnderlyingCallsCount = 0
+    var imagePackProviderRoomIDCallsCount: Int {
+        get { imagePackProviderRoomIDCallsCountLock.withLock { imagePackProviderRoomIDUnderlyingCallsCount } }
+        set { imagePackProviderRoomIDCallsCountLock.withLock { imagePackProviderRoomIDUnderlyingCallsCount = newValue } }
+    }
+    var imagePackProviderRoomIDCalled: Bool {
+        return imagePackProviderRoomIDCallsCount > 0
+    }
+    private let imagePackProviderRoomIDReceivedRoomIDLock = NSLock()
+    private nonisolated(unsafe) var imagePackProviderRoomIDUnderlyingReceivedRoomID: String?
+    var imagePackProviderRoomIDReceivedRoomID: String? {
+        get { imagePackProviderRoomIDReceivedRoomIDLock.withLock { imagePackProviderRoomIDUnderlyingReceivedRoomID } }
+        set { imagePackProviderRoomIDReceivedRoomIDLock.withLock { imagePackProviderRoomIDUnderlyingReceivedRoomID = newValue } }
+    }
+    private let imagePackProviderRoomIDReceivedInvocationsLock = NSLock()
+    private nonisolated(unsafe) var imagePackProviderRoomIDUnderlyingReceivedInvocations: [String] = []
+    var imagePackProviderRoomIDReceivedInvocations: [String] {
+        get { imagePackProviderRoomIDReceivedInvocationsLock.withLock { imagePackProviderRoomIDUnderlyingReceivedInvocations } }
+        set { imagePackProviderRoomIDReceivedInvocationsLock.withLock { imagePackProviderRoomIDUnderlyingReceivedInvocations = newValue } }
+    }
+
+    private let imagePackProviderRoomIDReturnValueLock = NSLock()
+    private nonisolated(unsafe) var imagePackProviderRoomIDUnderlyingReturnValue: ImagePackProviderProtocol?
+    var imagePackProviderRoomIDReturnValue: ImagePackProviderProtocol? {
+        get { imagePackProviderRoomIDReturnValueLock.withLock { imagePackProviderRoomIDUnderlyingReturnValue } }
+        set { imagePackProviderRoomIDReturnValueLock.withLock { imagePackProviderRoomIDUnderlyingReturnValue = newValue } }
+    }
+    nonisolated(unsafe) var imagePackProviderRoomIDClosure: ((String) -> ImagePackProviderProtocol?)?
+
+    func imagePackProvider(roomID: String) -> ImagePackProviderProtocol? {
+        imagePackProviderRoomIDCallsCountLock.withLock { imagePackProviderRoomIDUnderlyingCallsCount += 1 }
+        imagePackProviderRoomIDReceivedRoomID = roomID
+        imagePackProviderRoomIDReceivedInvocationsLock.withLock { imagePackProviderRoomIDUnderlyingReceivedInvocations.append(roomID) }
+        if let imagePackProviderRoomIDClosure = imagePackProviderRoomIDClosure {
+            return imagePackProviderRoomIDClosure(roomID)
+        } else {
+            return imagePackProviderRoomIDReturnValue
         }
     }
     //MARK: - roomSummaryForAlias
@@ -6039,6 +6086,37 @@ nonisolated class HomeserverCapabilitiesProxyMock: HomeserverCapabilitiesProxyPr
             return await canChangeDisplayNameClosure()
         } else {
             return canChangeDisplayNameReturnValue
+        }
+    }
+}
+nonisolated class ImagePackProviderMock: ImagePackProviderProtocol, @unchecked Sendable {
+
+    //MARK: - imagePacks
+
+    private let imagePacksCallsCountLock = NSLock()
+    private nonisolated(unsafe) var imagePacksUnderlyingCallsCount = 0
+    var imagePacksCallsCount: Int {
+        get { imagePacksCallsCountLock.withLock { imagePacksUnderlyingCallsCount } }
+        set { imagePacksCallsCountLock.withLock { imagePacksUnderlyingCallsCount = newValue } }
+    }
+    var imagePacksCalled: Bool {
+        return imagePacksCallsCount > 0
+    }
+
+    private let imagePacksReturnValueLock = NSLock()
+    private nonisolated(unsafe) var imagePacksUnderlyingReturnValue: Result<[ImagePack], ImagePackProviderError>!
+    var imagePacksReturnValue: Result<[ImagePack], ImagePackProviderError>! {
+        get { imagePacksReturnValueLock.withLock { imagePacksUnderlyingReturnValue } }
+        set { imagePacksReturnValueLock.withLock { imagePacksUnderlyingReturnValue = newValue } }
+    }
+    nonisolated(unsafe) var imagePacksClosure: (() async -> Result<[ImagePack], ImagePackProviderError>)?
+
+    @concurrent func imagePacks() async -> Result<[ImagePack], ImagePackProviderError> {
+        imagePacksCallsCountLock.withLock { imagePacksUnderlyingCallsCount += 1 }
+        if let imagePacksClosure = imagePacksClosure {
+            return await imagePacksClosure()
+        } else {
+            return imagePacksReturnValue
         }
     }
 }
@@ -8991,6 +9069,52 @@ nonisolated class MediaLoaderMock: MediaLoaderProtocol, @unchecked Sendable {
             return try await loadMediaThumbnailForSourceWidthHeightClosure(source, width, height)
         } else {
             return loadMediaThumbnailForSourceWidthHeightReturnValue
+        }
+    }
+    //MARK: - loadCachedMediaThumbnailForSource
+
+    nonisolated(unsafe) var loadCachedMediaThumbnailForSourceWidthHeightThrowableError: Error?
+    private let loadCachedMediaThumbnailForSourceWidthHeightCallsCountLock = NSLock()
+    private nonisolated(unsafe) var loadCachedMediaThumbnailForSourceWidthHeightUnderlyingCallsCount = 0
+    var loadCachedMediaThumbnailForSourceWidthHeightCallsCount: Int {
+        get { loadCachedMediaThumbnailForSourceWidthHeightCallsCountLock.withLock { loadCachedMediaThumbnailForSourceWidthHeightUnderlyingCallsCount } }
+        set { loadCachedMediaThumbnailForSourceWidthHeightCallsCountLock.withLock { loadCachedMediaThumbnailForSourceWidthHeightUnderlyingCallsCount = newValue } }
+    }
+    var loadCachedMediaThumbnailForSourceWidthHeightCalled: Bool {
+        return loadCachedMediaThumbnailForSourceWidthHeightCallsCount > 0
+    }
+    private let loadCachedMediaThumbnailForSourceWidthHeightReceivedArgumentsLock = NSLock()
+    private nonisolated(unsafe) var loadCachedMediaThumbnailForSourceWidthHeightUnderlyingReceivedArguments: (source: MediaSourceProxy, width: UInt, height: UInt)?
+    var loadCachedMediaThumbnailForSourceWidthHeightReceivedArguments: (source: MediaSourceProxy, width: UInt, height: UInt)? {
+        get { loadCachedMediaThumbnailForSourceWidthHeightReceivedArgumentsLock.withLock { loadCachedMediaThumbnailForSourceWidthHeightUnderlyingReceivedArguments } }
+        set { loadCachedMediaThumbnailForSourceWidthHeightReceivedArgumentsLock.withLock { loadCachedMediaThumbnailForSourceWidthHeightUnderlyingReceivedArguments = newValue } }
+    }
+    private let loadCachedMediaThumbnailForSourceWidthHeightReceivedInvocationsLock = NSLock()
+    private nonisolated(unsafe) var loadCachedMediaThumbnailForSourceWidthHeightUnderlyingReceivedInvocations: [(source: MediaSourceProxy, width: UInt, height: UInt)] = []
+    var loadCachedMediaThumbnailForSourceWidthHeightReceivedInvocations: [(source: MediaSourceProxy, width: UInt, height: UInt)] {
+        get { loadCachedMediaThumbnailForSourceWidthHeightReceivedInvocationsLock.withLock { loadCachedMediaThumbnailForSourceWidthHeightUnderlyingReceivedInvocations } }
+        set { loadCachedMediaThumbnailForSourceWidthHeightReceivedInvocationsLock.withLock { loadCachedMediaThumbnailForSourceWidthHeightUnderlyingReceivedInvocations = newValue } }
+    }
+
+    private let loadCachedMediaThumbnailForSourceWidthHeightReturnValueLock = NSLock()
+    private nonisolated(unsafe) var loadCachedMediaThumbnailForSourceWidthHeightUnderlyingReturnValue: Data?
+    var loadCachedMediaThumbnailForSourceWidthHeightReturnValue: Data? {
+        get { loadCachedMediaThumbnailForSourceWidthHeightReturnValueLock.withLock { loadCachedMediaThumbnailForSourceWidthHeightUnderlyingReturnValue } }
+        set { loadCachedMediaThumbnailForSourceWidthHeightReturnValueLock.withLock { loadCachedMediaThumbnailForSourceWidthHeightUnderlyingReturnValue = newValue } }
+    }
+    nonisolated(unsafe) var loadCachedMediaThumbnailForSourceWidthHeightClosure: ((MediaSourceProxy, UInt, UInt) async throws -> Data?)?
+
+    @concurrent func loadCachedMediaThumbnailForSource(_ source: MediaSourceProxy, width: UInt, height: UInt) async throws -> Data? {
+        if let error = loadCachedMediaThumbnailForSourceWidthHeightThrowableError {
+            throw error
+        }
+        loadCachedMediaThumbnailForSourceWidthHeightCallsCountLock.withLock { loadCachedMediaThumbnailForSourceWidthHeightUnderlyingCallsCount += 1 }
+        loadCachedMediaThumbnailForSourceWidthHeightReceivedArguments = (source: source, width: width, height: height)
+        loadCachedMediaThumbnailForSourceWidthHeightReceivedInvocationsLock.withLock { loadCachedMediaThumbnailForSourceWidthHeightUnderlyingReceivedInvocations.append((source: source, width: width, height: height)) }
+        if let loadCachedMediaThumbnailForSourceWidthHeightClosure = loadCachedMediaThumbnailForSourceWidthHeightClosure {
+            return try await loadCachedMediaThumbnailForSourceWidthHeightClosure(source, width, height)
+        } else {
+            return loadCachedMediaThumbnailForSourceWidthHeightReturnValue
         }
     }
     //MARK: - loadMediaFileForSource

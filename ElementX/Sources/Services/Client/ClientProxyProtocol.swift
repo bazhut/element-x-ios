@@ -154,6 +154,9 @@ protocol ClientProxyProtocol: AnyObject {
     /// The filtering state when you are done with it. Only lists joined rooms.
     var alternateRoomSummaryProvider: RoomSummaryProviderProtocol { get }
     
+    /// Lists the rooms matching the global search query. Only lists joined rooms.
+    var globalSearchSummaryProvider: RoomSummaryProviderProtocol { get }
+    
     /// Used for listing rooms, can't be filtered nor its state observed
     var staticRoomSummaryProvider: StaticRoomSummaryProviderProtocol { get }
     
@@ -221,6 +224,9 @@ protocol ClientProxyProtocol: AnyObject {
     func roomPreviewForIdentifier(_ identifier: String, via: [String]) async -> Result<RoomPreviewProxyProtocol, ClientProxyError>
     
     func roomSummaryForIdentifier(_ identifier: String) -> RoomSummary?
+    
+    /// Provides the image packs (custom emoticons and stickers) that can be used in the given room.
+    func imagePackProvider(roomID: String) -> ImagePackProviderProtocol?
     
     func roomSummaryForAlias(_ alias: String) -> RoomSummary?
     
