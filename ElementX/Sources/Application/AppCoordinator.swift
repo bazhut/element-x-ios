@@ -106,7 +106,14 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
         
         let posthogAnalyticsClient = PostHogAnalyticsClient()
         posthogAnalyticsClient.updateSuperProperties(AnalyticsEvent.SuperProperties(appPlatform: .EXI, cryptoSDK: .Rust, cryptoSDKVersion: sdkGitSha()))
-        analyticsService = AnalyticsService(client: posthogAnalyticsClient, appSettings: appSettings)
+        
+        // The same PostHog project as the embedded call.
+        let callAnalyticsConfiguration = AnalyticsConfiguration(host: appSettings.elementCallPosthogAPIHost,
+                                                                apiKey: appSettings.elementCallPosthogAPIKey)
+        let callAnalytics = NativeCallAnalytics {
+            PostHogNativeCallAnalyticsClient(configuration: callAnalyticsConfiguration)
+        }
+        analyticsService = AnalyticsService(client: posthogAnalyticsClient, appSettings: appSettings, callAnalytics: callAnalytics)
         
         userIndicatorController = UserIndicatorController()
         
@@ -128,12 +135,14 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
         notificationManager = NotificationManager(notificationCenter: UNUserNotificationCenter.current(),
                                                   userIDsPublisher: userIDsSubject.asCurrentValuePublisher(),
                                                   appSettings: appSettings)
+        let sessionVerificationManager = SessionVerificationManager()
         userSessionManager = UserSessionManager(userSessionStore: userSessionStore,
                                                 userIDsSubject: userIDsSubject,
                                                 appSettings: appSettings,
                                                 notificationManager: notificationManager,
                                                 liveLocationManager: LiveLocationManager(appSettings: appSettings),
                                                 elementCallManager: elementCallManager,
+                                                sessionVerificationManager: sessionVerificationManager,
                                                 userSessionMigrator: UserSessionMigrator(newVersion: currentVersion, oldAppVersion: previousVersion, appSettings: appSettings, appMediator: appMediator),
                                                 signposter: analyticsService.signpost)
         
@@ -150,6 +159,7 @@ class AppCoordinator: AppCoordinatorProtocol, NotificationManagerDelegate, Secur
         rootFlowCoordinator = RootFlowCoordinator(navigationRootCoordinator: navigationRootCoordinator,
                                                   userSessionManager: userSessionManager,
                                                   elementCallManager: elementCallManager,
+                                                  sessionVerificationManager: sessionVerificationManager,
                                                   appLockService: appLockService,
                                                   bugReportService: bugReportService,
                                                   appMediator: appMediator,

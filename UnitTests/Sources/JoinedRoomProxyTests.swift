@@ -121,6 +121,7 @@ struct JoinedRoomProxyTests {
         let timeline = TimelineSDKMock()
         timeline.subscribeToBackPaginationStatusListenerReturnValue = TaskHandleSDKMock()
         timeline.addListenerListenerReturnValue = TaskHandleSDKMock()
+        timeline.subscribeToFullyReadEventIdListenerReturnValue = TaskHandleSDKMock()
         return timeline
     }
     
@@ -186,7 +187,6 @@ private extension RoomInfo {
                  numUnreadMessages: 0,
                  numUnreadNotifications: 0,
                  numUnreadMentions: 0,
-                 fullyReadEventId: nil,
                  pinnedEventIds: [],
                  joinRule: nil,
                  historyVisibility: .shared,

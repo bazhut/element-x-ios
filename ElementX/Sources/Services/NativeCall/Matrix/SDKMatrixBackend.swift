@@ -53,40 +53,39 @@ final nonisolated class SDKMatrixBackend: ElementCallMatrixBackendProtocol {
         }
     }
     
-    /// Schedules the state event with the homeserver directly, as the bindings have no delayed events (matrix-rust-sdk#6973).
-    ///
-    /// A homeserver without MSC4140 refuses it with `M_UNRECOGNIZED`, and the core then joins without a dead
-    /// man's switch, never asks again this session, and shortens the membership's lifetime instead.
+    /// The SDK sends delayed events (MSC4140) on their dedicated endpoint, which Synapse serves from
+    /// v1.164.0. An older homeserver answers it as unrecognized, and the core then joins without a
+    /// dead man's switch, as it does on any homeserver without MSC4140.
     func sendDelayedStateEvent(roomID: String, eventType: String, stateKey: String, contentJSON: String, delay: Duration) async throws(ElementCallMatrixBackendError) -> String {
-        let response = try await sendDirectly("sendDelayedStateEvent(\(eventType))") { session in
-            SDKMappings.delayedStateEventRequest(session: session,
-                                                 roomID: roomID,
-                                                 eventType: eventType,
-                                                 stateKey: stateKey,
-                                                 contentJSON: contentJSON,
-                                                 delay: delay)
+        try await send("sendDelayedStateEvent(\(eventType))") {
+            try await room(roomID).sendDelayedStateEvent(eventType: eventType,
+                                                         stateKey: stateKey,
+                                                         content: contentJSON,
+                                                         delayMs: UInt64(delay / .milliseconds(1)),
+                                                         requestConfigOverride: Self.noRetry)
         }
-        
-        guard let delayID = response["delay_id"] as? String else {
-            throw ElementCallMatrixBackendError(reason: "The homeserver scheduled the event without a delay ID")
-        }
-        return delayID
     }
     
-    // The sticky formats also need MSC4354, which isn't sent directly here.
     func sendDelayedStickyEvent(roomID: String, eventType: String, contentJSON: String, stickyDuration: Duration, delay: Duration) async throws(ElementCallMatrixBackendError) -> String {
-        throw Self.delayedStickyEventsNotSupported
+        try await send("sendDelayedStickyEvent(\(eventType))") {
+            try await room(roomID).sendStickyDelayedEvent(eventType: eventType,
+                                                          content: contentJSON,
+                                                          delayMs: UInt64(delay / .milliseconds(1)),
+                                                          stickyDurationMs: UInt64(stickyDuration / .milliseconds(1)),
+                                                          requestConfigOverride: Self.noRetry)
+        }
     }
     
+    /// A delayed event is the client's, not the room's: the room is only for the log.
     func restartDelayedEvent(roomID: String, delayID: String) async throws(ElementCallMatrixBackendError) {
-        _ = try await sendDirectly("restartDelayedEvent") { session in
-            SDKMappings.delayedEventUpdateRequest(session: session, delayID: delayID, action: "restart")
+        try await send("restartDelayedEvent(\(roomID))") {
+            try await client.updateDelayedEvent(delayId: delayID, action: .restart, requestConfigOverride: Self.noRetry)
         }
     }
     
     func cancelDelayedEvent(roomID: String, delayID: String) async throws(ElementCallMatrixBackendError) {
-        _ = try await sendDirectly("cancelDelayedEvent") { session in
-            SDKMappings.delayedEventUpdateRequest(session: session, delayID: delayID, action: "cancel")
+        try await send("cancelDelayedEvent(\(roomID))") {
+            try await client.updateDelayedEvent(delayId: delayID, action: .cancel, requestConfigOverride: Self.noRetry)
         }
     }
     
@@ -190,15 +189,15 @@ final nonisolated class SDKMatrixBackend: ElementCallMatrixBackendProtocol {
         }
     }
     
-    /// The SDK bindings lack MSC4195 `get_token` (matrix-org/matrix-rust-sdk#7428): answered as a homeserver
-    /// without it, so only `livekit_service_url` transports join. Element X does not offer the MSC membership
-    /// format, the main user of it.
+    /// MSC4195 `get_token`, through the homeserver.
     func liveKitToken(for request: ElementCallLiveKitTokenRequest) async throws(ElementCallMatrixBackendError) -> String {
-        logger?.log(.info, "backend: liveKitToken(\(request.url)), unsupported")
-        throw ElementCallMatrixBackendError(errorCode: "M_UNRECOGNIZED",
-                                            statusCode: 404,
-                                            isPermanent: true,
-                                            reason: "MSC4195 get_token is not exposed by the SDK bindings")
+        try await send("liveKitToken(\(request.url))") {
+            try await client.rtcLivekitGetToken(url: request.url,
+                                                roomId: request.roomID,
+                                                slotId: request.slotID,
+                                                memberId: request.memberID,
+                                                serverName: request.serverName)
+        }
     }
     
     /// The SDK falls back to the well-known when the homeserver lacks the MSC4143 endpoint; neither
@@ -211,9 +210,6 @@ final nonisolated class SDKMatrixBackend: ElementCallMatrixBackendProtocol {
     
     // MARK: - Private
     
-    private static let delayedStickyEventsNotSupported = ElementCallMatrixBackendError(errorCode: "M_UNRECOGNIZED",
-                                                                                       reason: "Delayed sticky events are not exposed by the SDK bindings")
-    
     /// Taken per send rather than kept: a handle is cheap, and one held across calls outlives the
     /// room if we leave it.
     private func room(_ roomID: String) throws(ElementCallMatrixBackendError) -> Room {
@@ -222,42 +218,6 @@ final nonisolated class SDKMatrixBackend: ElementCallMatrixBackendProtocol {
             throw ElementCallMatrixBackendError(isPermanent: true, reason: "Not a joined room: \(roomID)")
         }
         return room
-    }
-    
-    /// Sends a request the bindings don't expose straight to the homeserver, with the session's current access token.
-    private func sendDirectly(_ description: String, request makeRequest: (Session) -> URLRequest?) async throws(ElementCallMatrixBackendError) -> [String: Any] {
-        logger?.log(.info, "backend: \(description)")
-        
-        let session: Session
-        do {
-            session = try client.session()
-        } catch {
-            throw SDKMappings.backendError(error)
-        }
-        
-        guard let request = makeRequest(session) else {
-            throw ElementCallMatrixBackendError(isPermanent: true, reason: "\(description): the request couldn't be built")
-        }
-        
-        let data: Data
-        let statusCode: Int
-        do {
-            let (responseData, response) = try await URLSession.shared.data(for: request)
-            data = responseData
-            statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
-        } catch {
-            // No answer at all: the network, which the core retries.
-            logger?.log(.warning, "backend: \(description) failed: \(error)")
-            throw ElementCallMatrixBackendError(reason: "\(description): \(error.localizedDescription)")
-        }
-        
-        guard statusCode == 200 else {
-            let error = SDKMappings.backendError(statusCode: statusCode, responseData: data)
-            logger?.log(.warning, "backend: \(description) answered \(statusCode) \(error.errorCode ?? "")")
-            throw error
-        }
-        
-        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
     }
     
     /// Logged on entry, and failing as the core reads failures: which refusals retire a feature for

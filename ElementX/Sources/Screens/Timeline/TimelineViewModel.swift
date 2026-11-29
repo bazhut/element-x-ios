@@ -146,6 +146,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         }
         
         state.timelineState.paginationState = timelineController.paginationState
+        state.timelineState.fullyReadEventID = timelineController.fullyReadEventID
         buildTimelineViews(timelineItems: timelineController.timelineItems)
         
         updateRoomInfo(roomProxy.infoPublisher.value)
@@ -192,9 +193,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
             Task {
                 _ = await roomProxy.markAsRead(receiptType: .fullyRead)
                 // Clear locally so the jump-to-unread button hides without waiting
-                // for the SDK to push a refreshed RoomInfo. Doing this after the
-                // await means any stale RoomInfo update racing the mark-as-read
-                // call has already landed and can't overwrite this clear.
+                // for the timeline to publish the new marker once it syncs back.
                 state.timelineState.fullyReadEventID = nil
             }
         case .displayTimelineItemMenu(let itemID):
@@ -455,7 +454,6 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     private func updateRoomInfo(_ roomInfo: RoomInfoProxyProtocol) {
         state.pinnedEventIDs = roomInfo.pinnedEventIDs
         state.isDM = roomInfo.isDM
-        state.timelineState.fullyReadEventID = roomInfo.fullyReadEventID
         
         if let powerLevels = roomInfo.powerLevels {
             state.canCurrentUserSendMessage = powerLevels.canOwnUserSendMessage(isEncrypted: roomInfo.isEncrypted)
@@ -497,6 +495,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
                     }
                 case .messageSentOrEdited:
                     actionsSubject.send(.composer(action: .clear))
+                case .fullyReadEventID(let eventID):
+                    state.timelineState.fullyReadEventID = eventID
                 }
             }
             .store(in: &cancellables)
@@ -706,11 +706,17 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         // (RoomFlowCoordinator.handleChildEventRoute lines 223-258): pre-fetch the
         // event first to prime the SDK's event cache, then focus on it via the
         // same focusOnEvent path permalinks use.
-        guard let fullyReadEventID = state.timelineState.fullyReadEventID else { return }
+        guard let markerEventID = state.timelineState.fullyReadEventID else { return }
         
-        switch await roomProxy.loadOrFetchEventDetails(for: fullyReadEventID) {
+        switch await roomProxy.loadOrFetchEventDetails(for: markerEventID) {
         case .success:
-            await focusOnEvent(eventID: fullyReadEventID)
+            await focusOnEvent(eventID: markerEventID)
+            
+            // The marker may point to an event that isn't rendered (e.g. a reaction), so scroll
+            // to the closest visible event before it in the focused timeline instead.
+            if let closestVisibleEventID = timelineController.fullyReadEventID, closestVisibleEventID != markerEventID {
+                state.timelineState.focussedEvent = .init(eventID: closestVisibleEventID, appearance: .immediate)
+            }
         case .failure:
             displayErrorToast(L10n.errorMessageNotFound)
         }

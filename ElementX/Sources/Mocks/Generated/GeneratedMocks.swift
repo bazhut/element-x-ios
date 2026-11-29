@@ -187,6 +187,7 @@ nonisolated class AnalyticsServiceMock: AnalyticsServiceProtocol, @unchecked Sen
         set(value) { underlyingSignpost = value }
     }
     nonisolated(unsafe) var underlyingSignpost: Signposter!
+    nonisolated(unsafe) var callAnalytics: ElementCallAnalyticsProtocol?
     var shouldShowAnalyticsPrompt: Bool {
         get { return underlyingShouldShowAnalyticsPrompt }
         set(value) { underlyingShouldShowAnalyticsPrompt = value }
@@ -6119,6 +6120,34 @@ nonisolated class ImagePackProviderMock: ImagePackProviderProtocol, @unchecked S
             return imagePacksReturnValue
         }
     }
+    //MARK: - roomImagePacks
+
+    private let roomImagePacksCallsCountLock = NSLock()
+    private nonisolated(unsafe) var roomImagePacksUnderlyingCallsCount = 0
+    var roomImagePacksCallsCount: Int {
+        get { roomImagePacksCallsCountLock.withLock { roomImagePacksUnderlyingCallsCount } }
+        set { roomImagePacksCallsCountLock.withLock { roomImagePacksUnderlyingCallsCount = newValue } }
+    }
+    var roomImagePacksCalled: Bool {
+        return roomImagePacksCallsCount > 0
+    }
+
+    private let roomImagePacksReturnValueLock = NSLock()
+    private nonisolated(unsafe) var roomImagePacksUnderlyingReturnValue: Result<[ImagePack], ImagePackProviderError>!
+    var roomImagePacksReturnValue: Result<[ImagePack], ImagePackProviderError>! {
+        get { roomImagePacksReturnValueLock.withLock { roomImagePacksUnderlyingReturnValue } }
+        set { roomImagePacksReturnValueLock.withLock { roomImagePacksUnderlyingReturnValue = newValue } }
+    }
+    nonisolated(unsafe) var roomImagePacksClosure: (() async -> Result<[ImagePack], ImagePackProviderError>)?
+
+    @concurrent func roomImagePacks() async -> Result<[ImagePack], ImagePackProviderError> {
+        roomImagePacksCallsCountLock.withLock { roomImagePacksUnderlyingCallsCount += 1 }
+        if let roomImagePacksClosure = roomImagePacksClosure {
+            return await roomImagePacksClosure()
+        } else {
+            return roomImagePacksReturnValue
+        }
+    }
 }
 nonisolated class InvitedRoomProxyMock: InvitedRoomProxyProtocol, @unchecked Sendable {
     var info: BaseRoomInfoProxyProtocol {
@@ -11239,7 +11268,6 @@ nonisolated class RoomInfoProxyMock: RoomInfoProxyProtocol, @unchecked Sendable 
         set(value) { underlyingUnreadMentionsCount = value }
     }
     nonisolated(unsafe) var underlyingUnreadMentionsCount: UInt!
-    nonisolated(unsafe) var fullyReadEventID: String?
     var pinnedEventIDs: Set<String> {
         get { return underlyingPinnedEventIDs }
         set(value) { underlyingPinnedEventIDs = value }
@@ -12478,6 +12506,76 @@ nonisolated class SessionVerificationControllerProxyMock: SessionVerificationCon
         }
     }
 }
+nonisolated class SessionVerificationManagerMock: SessionVerificationManagerProtocol, @unchecked Sendable {
+    var actionsPublisher: AnyPublisher<SessionVerificationManagerAction, Never> {
+        get { return underlyingActionsPublisher }
+        set(value) { underlyingActionsPublisher = value }
+    }
+    nonisolated(unsafe) var underlyingActionsPublisher: AnyPublisher<SessionVerificationManagerAction, Never>!
+
+    //MARK: - add
+
+    private let addCallsCountLock = NSLock()
+    private nonisolated(unsafe) var addUnderlyingCallsCount = 0
+    var addCallsCount: Int {
+        get { addCallsCountLock.withLock { addUnderlyingCallsCount } }
+        set { addCallsCountLock.withLock { addUnderlyingCallsCount = newValue } }
+    }
+    var addCalled: Bool {
+        return addCallsCount > 0
+    }
+    private let addReceivedUserSessionLock = NSLock()
+    private nonisolated(unsafe) var addUnderlyingReceivedUserSession: UserSessionProtocol?
+    var addReceivedUserSession: UserSessionProtocol? {
+        get { addReceivedUserSessionLock.withLock { addUnderlyingReceivedUserSession } }
+        set { addReceivedUserSessionLock.withLock { addUnderlyingReceivedUserSession = newValue } }
+    }
+    private let addReceivedInvocationsLock = NSLock()
+    private nonisolated(unsafe) var addUnderlyingReceivedInvocations: [UserSessionProtocol] = []
+    var addReceivedInvocations: [UserSessionProtocol] {
+        get { addReceivedInvocationsLock.withLock { addUnderlyingReceivedInvocations } }
+        set { addReceivedInvocationsLock.withLock { addUnderlyingReceivedInvocations = newValue } }
+    }
+    nonisolated(unsafe) var addClosure: ((UserSessionProtocol) -> Void)?
+
+    func add(_ userSession: UserSessionProtocol) {
+        addCallsCountLock.withLock { addUnderlyingCallsCount += 1 }
+        addReceivedUserSession = userSession
+        addReceivedInvocationsLock.withLock { addUnderlyingReceivedInvocations.append(userSession) }
+        addClosure?(userSession)
+    }
+    //MARK: - remove
+
+    private let removeUserIDCallsCountLock = NSLock()
+    private nonisolated(unsafe) var removeUserIDUnderlyingCallsCount = 0
+    var removeUserIDCallsCount: Int {
+        get { removeUserIDCallsCountLock.withLock { removeUserIDUnderlyingCallsCount } }
+        set { removeUserIDCallsCountLock.withLock { removeUserIDUnderlyingCallsCount = newValue } }
+    }
+    var removeUserIDCalled: Bool {
+        return removeUserIDCallsCount > 0
+    }
+    private let removeUserIDReceivedUserIDLock = NSLock()
+    private nonisolated(unsafe) var removeUserIDUnderlyingReceivedUserID: String?
+    var removeUserIDReceivedUserID: String? {
+        get { removeUserIDReceivedUserIDLock.withLock { removeUserIDUnderlyingReceivedUserID } }
+        set { removeUserIDReceivedUserIDLock.withLock { removeUserIDUnderlyingReceivedUserID = newValue } }
+    }
+    private let removeUserIDReceivedInvocationsLock = NSLock()
+    private nonisolated(unsafe) var removeUserIDUnderlyingReceivedInvocations: [String] = []
+    var removeUserIDReceivedInvocations: [String] {
+        get { removeUserIDReceivedInvocationsLock.withLock { removeUserIDUnderlyingReceivedInvocations } }
+        set { removeUserIDReceivedInvocationsLock.withLock { removeUserIDUnderlyingReceivedInvocations = newValue } }
+    }
+    nonisolated(unsafe) var removeUserIDClosure: ((String) -> Void)?
+
+    func remove(userID: String) {
+        removeUserIDCallsCountLock.withLock { removeUserIDUnderlyingCallsCount += 1 }
+        removeUserIDReceivedUserID = userID
+        removeUserIDReceivedInvocationsLock.withLock { removeUserIDUnderlyingReceivedInvocations.append(userID) }
+        removeUserIDClosure?(userID)
+    }
+}
 nonisolated class SpaceRoomListProxyMock: SpaceRoomListProxyProtocol, @unchecked Sendable {
     var id: String {
         get { return underlyingId }
@@ -13061,6 +13159,7 @@ nonisolated class TimelineControllerMock: TimelineControllerProtocol, @unchecked
         set(value) { underlyingCallbacks = value }
     }
     nonisolated(unsafe) var underlyingCallbacks: PassthroughSubject<TimelineControllerCallback, Never>!
+    nonisolated(unsafe) var fullyReadEventID: String?
 
     //MARK: - processItemAppearance
 
@@ -14236,6 +14335,12 @@ nonisolated class TimelineProxyMock: TimelineProxyProtocol, @unchecked Sendable 
         set(value) { underlyingTimelineItemProvider = value }
     }
     nonisolated(unsafe) var underlyingTimelineItemProvider: TimelineItemProviderProtocol!
+    nonisolated(unsafe) var fullyReadEventID: String?
+    var fullyReadEventIDPublisher: AnyPublisher<String?, Never> {
+        get { return underlyingFullyReadEventIDPublisher }
+        set(value) { underlyingFullyReadEventIDPublisher = value }
+    }
+    nonisolated(unsafe) var underlyingFullyReadEventIDPublisher: AnyPublisher<String?, Never>!
 
     //MARK: - subscribeForUpdates
 

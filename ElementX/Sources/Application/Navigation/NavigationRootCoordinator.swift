@@ -92,6 +92,10 @@ import SwiftUI
     /// A bar shown above the root while the overlay is minimized, leading back to it.
     fileprivate var minimizedOverlayBar: AnyView?
     
+    fileprivate var isOverlayFullScreen: Bool {
+        overlayModule?.coordinator != nil && overlayPresentationMode == .fullScreen
+    }
+    
     /// The lowest-level `AlertInfo`, directly available to the root of the app.
     var alertInfo: AlertInfo<UUID>?
     
@@ -228,6 +232,8 @@ import SwiftUI
 private struct NavigationRootCoordinatorView: View {
     @Bindable var rootCoordinator: NavigationRootCoordinator
     
+    @State private var window: UIWindow?
+    
     var body: some View {
         // Stacked rather than a safe area inset, which the root's UIKit navigation bars don't follow.
         VStack(spacing: 0) {
@@ -243,7 +249,18 @@ private struct NavigationRootCoordinatorView: View {
         .animation(.elementDefault, value: rootCoordinator.minimizedOverlayBar == nil)
         .alert(item: $rootCoordinator.alertInfo)
         .animation(.elementDefault, value: rootCoordinator.rootModule)
-        .accessibilityHidden(rootCoordinator.overlayModule?.coordinator != nil && rootCoordinator.overlayPresentationMode == .fullScreen)
+        .accessibilityHidden(rootCoordinator.isOverlayFullScreen)
+        .introspect(.window, on: .supportedVersions) { window in
+            guard self.window !== window else { return }
+            DispatchQueue.main.async { self.window = window }
+        }
+        // The overlay is drawn over the root rather than presented, so a text field underneath
+        // (e.g. the composer) would keep first responder and its keyboard would cover the overlay.
+        .onChange(of: rootCoordinator.isOverlayFullScreen) { _, isFullScreen in
+            if isFullScreen {
+                window?.endEditing(true)
+            }
+        }
         .overlay {
             Group {
                 if let coordinator = rootCoordinator.overlayModule?.coordinator {
