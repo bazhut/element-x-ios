@@ -105,7 +105,8 @@ final class NativeCallStackTests {
                                     system: system,
                                     options: ElementCallOptions(isPictureInPictureEnabled: false),
                                     style: .stock,
-                                    permissions: ElementCallFakeMediaPermissions())
+                                    permissions: ElementCallFakeMediaPermissions(),
+                                    analytics: nil)
         var presentations: [NativeCallPresentation] = []
         let cancellable = stack.actions.sink { presentations.append($0) }
         stack.handleCallRequest(roomProxy: roomProxy(id: "!room:example.com"), isVoiceCall: true, answeredFromCallKit: false)
