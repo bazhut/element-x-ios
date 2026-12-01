@@ -428,9 +428,8 @@ struct MediaUploadPreviewScreen_Previews: PreviewProvider, TestablePreview {
                                                              title: "App Icon.png",
                                                              shouldShowCaptionWarning: true,
                                                              galleryEnabled: true,
-                                                             imageDrawingEnabled: false,
                                                              mediaUploadingPreprocessor: MediaUploadingPreprocessor(userSettings: .mock()),
-                                                             timelineController: TimelineControllerMock(.init()),
+                                                             mediaSender: TimelineControllerMock(.init()),
                                                              clientProxy: ClientProxyMock(.init()),
                                                              userIndicatorController: UserIndicatorControllerMock())
     static var previews: some View {

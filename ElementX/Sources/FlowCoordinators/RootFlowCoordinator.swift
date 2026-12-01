@@ -17,7 +17,8 @@ enum RootFlowCoordinatorAction {
     case forceLogout
 }
 
-/// Switches the app's root between the authentication flow and the user session flow, and shows calls above both.
+/// Switches the app's root between the authentication flow and the user session flow, and presents
+/// the screens that stay in place as the root changes, such as calls and session verification.
 class RootFlowCoordinator: FlowCoordinatorProtocol {
     private let navigationRootCoordinator: NavigationRootCoordinator
     private let userSessionManager: UserSessionManagerProtocol
@@ -38,15 +39,34 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     
     enum State: StateType {
         /// The state machine hasn't started.
-        case initial
+        case initial(presented: PresentedState?)
         /// The authentication flow is the root.
-        case authenticationFlow(isAddingAccount: Bool)
+        case authenticationFlow(isAddingAccount: Bool, presented: PresentedState?)
         /// A user session flow is the root.
-        case userSessionFlow(userID: String)
+        case userSessionFlow(userID: String, presented: PresentedState?)
         /// A placeholder is being shown while clearing caches.
-        case clearingCache(userID: String)
+        case clearingCache(userID: String, presented: PresentedState?)
         /// A placeholder is being shown while the active account logs out.
-        case loggingOut(userID: String)
+        case loggingOut(userID: String, presented: PresentedState?)
+    }
+    
+    /// Something presented above the root, along with whatever was presented before it.
+    ///
+    /// The chain follows the order things were presented in, not how they're layered on screen,
+    /// e.g. a sheet is always drawn above the call screen's overlay, even when presented first.
+    indirect enum PresentedState: Hashable {
+        /// The share sheet is picking the room that a share without one is sent to.
+        case shareRoomSelection(previousState: PresentedState?)
+        /// The session verification sheet is verifying the given account, which may not be the shown one.
+        case sessionVerification(userID: String, previousState: PresentedState?)
+        /// The permalink sheet is shown. Not built yet.
+        case permalink(previousState: PresentedState?)
+        /// The full screen cover is telling the user that the server logged out one or more accounts.
+        case remoteLogout(previousState: PresentedState?)
+        
+        /// The call screen is shown full screen on the overlay, or when minimized stays on the
+        /// overlay but is hidden, in picture in picture or, for a native call, behind the call bar.
+        case callScreen(PresentedCallScreen, isMinimized: Bool, previousState: PresentedState?)
     }
     
     enum Event: EventType {
@@ -60,6 +80,35 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         case clearCache
         /// Request logging out the active account.
         case logout
+        
+        case presentShareRoomSelection
+        case dismissedShareRoomSelection
+        case presentSessionVerification(userID: String)
+        case dismissedSessionVerification
+        case presentPermalink
+        case dismissedPermalink
+        case startRemoteLogoutFlow
+        case stopRemoteLogoutFlow
+        
+        /// Show a call screen full screen, replacing any other.
+        case presentCallScreen(PresentedCallScreen)
+        case minimizeCallScreen
+        case restoreCallScreen
+        case dismissCallScreen
+    }
+    
+    struct EventUserInfo {
+        let animated: Bool
+        var sharePayload: ShareExtensionPayload?
+        var sessionVerificationRequest: SessionVerificationRequest?
+        var userSessionDetails: UserSessionDetails?
+        var callScreenRequest: CallScreenRequest?
+    }
+    
+    /// A call screen to present, with the session of the call's account.
+    struct CallScreenRequest {
+        let userSession: UserSessionProtocol
+        let kind: CallScreenPresentation.Kind
     }
     
     private let stateMachine: StateMachine<State, Event>
@@ -69,25 +118,6 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         let userID: String
         let isNative: Bool
     }
-    
-    enum CallScreenState: StateType {
-        /// No call screen is on the overlay.
-        case notPresented
-        /// The call screen covers every account's screens.
-        case fullScreen(PresentedCallScreen)
-        /// The call screen stays on the overlay but is hidden, in picture in picture or, for a native call, behind the call bar.
-        case minimized(PresentedCallScreen)
-    }
-    
-    enum CallScreenEvent: EventType {
-        /// Show a call screen full screen, replacing any other.
-        case present(PresentedCallScreen)
-        case minimize
-        case restore
-        case dismiss
-    }
-    
-    private let callScreenStateMachine: StateMachine<CallScreenState, CallScreenEvent>
     
     /// Information about an ``AppRoute`` that can be re-played when ready.
     private struct PendingAppRoute {
@@ -103,9 +133,6 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     private var callScreenCancellable: AnyCancellable?
     
     private var remoteLogoutFlowCoordinator: RemoteLogoutFlowCoordinator?
-    
-    /// The account whose session verification sheet is shown, which takes priority over any user session route.
-    private var presentedSessionVerificationUserID: String? // TODO: Encode this into the state machine.
     
     private var cancellables = Set<AnyCancellable>()
     
@@ -141,10 +168,8 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         self.targetContext = targetContext
         self.authenticationServiceFactory = authenticationServiceFactory
         
-        stateMachine = .init(state: .initial)
-        callScreenStateMachine = .init(state: .notPresented)
+        stateMachine = .init(state: .initial(presented: nil))
         configureStateMachine()
-        configureCallScreenStateMachine()
         
         setupSubscriptions()
     }
@@ -179,11 +204,15 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
                 MXLog.error("Received an OAuth callback without an authentication flow.")
             }
         case .roomList:
-            if case .userSessionFlow = stateMachine.state {
-                minimizeFullScreenCall()
-                userSessionFlowCoordinator?.handleAppRoute(appRoute, animated: animated)
-            } else if let userID = userSessionManager.activeSession?.clientProxy.userID {
-                stateMachine.tryEvent(.startUserSession(userID: userID))
+            switch stateMachine.state {
+            case .initial, .authenticationFlow(isAddingAccount: false, _):
+                if let activeUserID = userSessionManager.activeSession?.clientProxy.userID {
+                    stateMachine.tryEvent(.startUserSession(userID: activeUserID))
+                }
+            case .userSessionFlow:
+                handleUserSessionRoute(appRoute, userID: userID, awaitsRoom: awaitsRoom, animated: animated)
+            case .authenticationFlow, .clearingCache, .loggingOut:
+                break
             }
         case let .call(roomID, isVoiceCall, answeredFromCallKit):
             handleCallRoute(roomID: roomID, isVoiceCall: isVoiceCall, answeredFromCallKit: answeredFromCallKit, userID: userID)
@@ -221,7 +250,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         guard case .userSessionFlow = stateMachine.state else { return false }
         
         // The call screen covers the room.
-        if case .fullScreen = callScreenStateMachine.state {
+        if stateMachine.state.presented?.isCallScreenMinimized == false {
             return false
         }
         
@@ -230,39 +259,74 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     
     // MARK: - Private
     
+    // swiftlint:disable:next function_body_length
     private func configureStateMachine() {
         stateMachine.addRouteMapping { event, fromState, _ in
-            switch (fromState, event) {
-            case (.initial, .startAuthentication(isAddingAccount: false)):
-                .authenticationFlow(isAddingAccount: false)
-            case (.initial, .startUserSession(let userID)):
-                .userSessionFlow(userID: userID)
+            guard let event else { return nil }
+            
+            return switch (fromState, event) {
+            case (.initial(let presented), .startAuthentication(isAddingAccount: false)):
+                .authenticationFlow(isAddingAccount: false, presented: presented)
+            case (.initial(let presented), .startUserSession(let userID)):
+                .userSessionFlow(userID: userID, presented: presented)
                 
-            case (.authenticationFlow, .startUserSession(let userID)):
-                .userSessionFlow(userID: userID)
-            case (.authenticationFlow(isAddingAccount: true), .cancelAddingAccount(let userID)):
-                .userSessionFlow(userID: userID)
-            case (.authenticationFlow(isAddingAccount: true), .startAuthentication(isAddingAccount: false)):
-                .authenticationFlow(isAddingAccount: false)
+            case (.authenticationFlow(_, let presented), .startUserSession(let userID)):
+                .userSessionFlow(userID: userID, presented: presented)
+            case (.authenticationFlow(isAddingAccount: true, let presented), .cancelAddingAccount(let userID)):
+                .userSessionFlow(userID: userID, presented: presented)
+            case (.authenticationFlow(isAddingAccount: true, let presented), .startAuthentication(isAddingAccount: false)):
+                .authenticationFlow(isAddingAccount: false, presented: presented)
                 
-            case (.userSessionFlow, .startAuthentication(let isAddingAccount)):
-                .authenticationFlow(isAddingAccount: isAddingAccount)
-            case (.userSessionFlow(let userID), .clearCache):
-                .clearingCache(userID: userID)
-            case (.userSessionFlow(let userID), .logout):
-                .loggingOut(userID: userID)
-            case (.userSessionFlow, .startUserSession(let userID)):
-                .userSessionFlow(userID: userID)
+            case (.userSessionFlow(_, let presented), .startAuthentication(let isAddingAccount)):
+                .authenticationFlow(isAddingAccount: isAddingAccount, presented: presented)
+            case (.userSessionFlow(let userID, let presented), .clearCache):
+                .clearingCache(userID: userID, presented: presented)
+            case (.userSessionFlow(let userID, let presented), .logout):
+                .loggingOut(userID: userID, presented: presented)
+            case (.userSessionFlow(_, let presented), .startUserSession(let userID)):
+                .userSessionFlow(userID: userID, presented: presented)
                 
-            case (.clearingCache, .startAuthentication(isAddingAccount: false)):
-                .authenticationFlow(isAddingAccount: false)
-            case (.clearingCache, .startUserSession(let userID)):
-                .userSessionFlow(userID: userID)
+            case (.clearingCache(_, let presented), .startAuthentication(isAddingAccount: false)):
+                .authenticationFlow(isAddingAccount: false, presented: presented)
+            case (.clearingCache(_, let presented), .startUserSession(let userID)):
+                .userSessionFlow(userID: userID, presented: presented)
                 
-            case (.loggingOut, .startAuthentication(isAddingAccount: false)):
-                .authenticationFlow(isAddingAccount: false)
-            case (.loggingOut, .startUserSession(let userID)):
-                .userSessionFlow(userID: userID)
+            case (.loggingOut(_, let presented), .startAuthentication(isAddingAccount: false)):
+                .authenticationFlow(isAddingAccount: false, presented: presented)
+            case (.loggingOut(_, let presented), .startUserSession(let userID)):
+                .userSessionFlow(userID: userID, presented: presented)
+                
+            case (.userSessionFlow(let userID, let presented), .presentShareRoomSelection) where fromState.canPresentSheet:
+                .userSessionFlow(userID: userID, presented: .shareRoomSelection(previousState: presented))
+            case (_, .dismissedShareRoomSelection) where fromState.isPresenting(.shareRoomSelection):
+                fromState.removingPresented(.shareRoomSelection)
+                
+            case (_, .presentSessionVerification(let userID)) where fromState.canPresentSheet:
+                fromState.presenting(.sessionVerification(userID: userID, previousState: fromState.presented))
+            case (_, .dismissedSessionVerification) where fromState.isPresenting(.sessionVerification):
+                fromState.removingPresented(.sessionVerification)
+                
+            case (.userSessionFlow(let userID, let presented), .presentPermalink) where fromState.canPresentSheet:
+                .userSessionFlow(userID: userID, presented: .permalink(previousState: presented))
+            case (_, .dismissedPermalink) where fromState.isPresenting(.permalink):
+                fromState.removingPresented(.permalink)
+                
+            // Any additional remote logouts reuse the existing flow so this is only valid once.
+            case (_, .startRemoteLogoutFlow) where !fromState.isPresenting(.remoteLogout):
+                fromState.presenting(.remoteLogout(previousState: fromState.presented))
+            case (_, .stopRemoteLogoutFlow) where fromState.isPresenting(.remoteLogout):
+                fromState.removingPresented(.remoteLogout)
+                
+            case (_, .presentCallScreen(let callScreen)) where fromState.isPresenting(.callScreen):
+                fromState.replacingCallScreen(with: callScreen, isMinimized: false)
+            case (_, .presentCallScreen(let callScreen)):
+                fromState.presenting(.callScreen(callScreen, isMinimized: false, previousState: fromState.presented))
+            case (_, .minimizeCallScreen) where fromState.presented?.isCallScreenMinimized == false:
+                fromState.replacingCallScreen(isMinimized: true)
+            case (_, .restoreCallScreen) where fromState.presented?.isCallScreenMinimized == true:
+                fromState.replacingCallScreen(isMinimized: false)
+            case (_, .dismissCallScreen) where fromState.isPresenting(.callScreen):
+                fromState.removingPresented(.callScreen)
                 
             default:
                 nil
@@ -293,10 +357,10 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
             case (.authenticationFlow, .startAuthentication(isAddingAccount: false), .authenticationFlow):
                 authenticationFlowCoordinator = nil
                 startAuthenticationFlow(isAddingAccount: false)
-            case (.userSessionFlow, .clearCache, .clearingCache(let userID)):
+            case (.userSessionFlow, .clearCache, .clearingCache(let userID, _)):
                 stopUserSessionFlow()
                 clearCache(userID: userID)
-            case (.userSessionFlow, .logout, .loggingOut(let userID)):
+            case (.userSessionFlow, .logout, .loggingOut(let userID, _)):
                 stopUserSessionFlow()
                 logout(userID: userID)
             case (.userSessionFlow, .startUserSession, .userSessionFlow):
@@ -310,13 +374,65 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
                  (.loggingOut, .startUserSession, .userSessionFlow):
                 hideLoadingIndicator()
                 startUserSessionFlow(isNewLogin: false)
+                
+            case (_, .presentShareRoomSelection, _):
+                guard let userInfo = context.userInfo as? EventUserInfo, let payload = userInfo.sharePayload else {
+                    fatalError("The share payload is missing.")
+                }
+                presentShareRoomSelection(for: payload, animated: userInfo.animated)
+            case (_, .dismissedShareRoomSelection, _):
+                break
+                
+            case (_, .presentSessionVerification, _):
+                guard let userInfo = context.userInfo as? EventUserInfo, let request = userInfo.sessionVerificationRequest else {
+                    fatalError("The session verification request is missing.")
+                }
+                presentSessionVerificationScreen(for: request, animated: userInfo.animated)
+            case (_, .dismissedSessionVerification, _):
+                break
+                
+            case (_, .presentPermalink, _):
+                break // Not built yet.
+            case (_, .dismissedPermalink, _):
+                break
+                
+            case (_, .startRemoteLogoutFlow, _):
+                guard let userInfo = context.userInfo as? EventUserInfo, let userSessionDetails = userInfo.userSessionDetails else {
+                    fatalError("The logged out session is missing.")
+                }
+                startRemoteLogoutFlow(userSessionDetails: userSessionDetails, animated: userInfo.animated)
+            case (_, .stopRemoteLogoutFlow, _):
+                navigationRootCoordinator.setFullScreenCoverCoordinator(nil)
+                
+            case (_, .presentCallScreen, _):
+                guard let userInfo = context.userInfo as? EventUserInfo, let request = userInfo.callScreenRequest else {
+                    fatalError("The call screen request is missing.")
+                }
+                presentCallScreen(for: request)
+            case (_, .minimizeCallScreen, let toState):
+                guard let callScreen = toState.presented?.callScreen else {
+                    fatalError("The call screen is missing.")
+                }
+                minimizeCallScreen(callScreen)
+            case (_, .restoreCallScreen, _):
+                navigationRootCoordinator.setMinimizedOverlayBar(nil)
+                navigationRootCoordinator.setOverlayPresentationMode(.fullScreen)
+            case (_, .dismissCallScreen, _):
+                dismissCallScreen()
+                
             default:
                 fatalError("Unhandled transition: \(context)")
             }
         }
         
         stateMachine.addErrorHandler { context in
-            fatalError("Unexpected transition: \(context)")
+            switch context.event {
+            case .minimizeCallScreen?, .restoreCallScreen?:
+                // These can be redundant, e.g. a route minimizing a call that's already minimized.
+                MXLog.info("Ignoring event `\(String(describing: context.event))` in state `\(context.fromState)`.")
+            default:
+                fatalError("Unexpected transition: \(context)")
+            }
         }
     }
     
@@ -345,9 +461,16 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         
         sessionVerificationManager.actionsPublisher
             .sink { [weak self] action in
+                guard let self else { return }
+                
                 switch action {
                 case .receivedRequest(let request):
-                    self?.presentSessionVerificationScreen(flow: request.screenFlow, userSession: request.userSession, clearingRoute: true)
+                    guard !stateMachine.state.isPresenting(.sessionVerification) else {
+                        MXLog.info("Ignoring the session verification, another verification is in progress.")
+                        return
+                    }
+                    stateMachine.tryEvent(.presentSessionVerification(userID: request.userSession.clientProxy.userID),
+                                          userInfo: EventUserInfo(animated: true, sessionVerificationRequest: request))
                 }
             }
             .store(in: &cancellables)
@@ -356,7 +479,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     private func handleRestoredSession(userID: String) {
         switch stateMachine.state {
         case .initial where userID == userSessionManager.activeSession?.clientProxy.userID,
-             .clearingCache(userID):
+             .clearingCache(userID, _):
             stateMachine.tryEvent(.startUserSession(userID: userID))
         default:
             break
@@ -375,7 +498,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         targetContext.update()
         
         // Will be handled elsewhere when the manager is fleshed out.
-        if presentedSessionVerificationUserID == userID {
+        if stateMachine.state.presented?.sessionVerificationUserID == userID {
             navigationRootCoordinator.setSheetCoordinator(nil)
         }
         
@@ -386,11 +509,20 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
             } else {
                 // Continue waiting while other accounts are restoring.
             }
-        case .userSessionFlow(userID), .clearingCache(userID), .loggingOut(userID):
+        case .userSessionFlow(userID, _), .clearingCache(userID, _), .loggingOut(userID, _):
             actionsSubject.send(.closeSecondaryWindows)
             if let activeUserID = userSessionManager.activeSession?.clientProxy.userID {
                 stateMachine.tryEvent(.startUserSession(userID: activeUserID))
             } else if userSessionManager.userIDs.isEmpty {
+                for presentedState in stateMachine.state.presentedStates {
+                    switch presentedState {
+                    case .shareRoomSelection, .permalink:
+                        navigationRootCoordinator.setSheetCoordinator(nil) // There's no accounts to select!
+                    case .sessionVerification, .remoteLogout, .callScreen:
+                        break // These are dismissed by their session's removal.
+                    }
+                }
+                
                 stateMachine.tryEvent(.startAuthentication(isAddingAccount: false))
             } else {
                 // Continue waiting while other accounts are restoring.
@@ -404,7 +536,11 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         // Shown after the transition, as stopping a user session flow retracts every indicator.
         switch error {
         case .remoteLogout(let userSessionDetails):
-            startRemoteLogoutFlow(userSessionDetails: userSessionDetails)
+            if let remoteLogoutFlowCoordinator {
+                remoteLogoutFlowCoordinator.appendAdditionalSession(userSessionDetails)
+            } else {
+                stateMachine.tryEvent(.startRemoteLogoutFlow, userInfo: EventUserInfo(animated: true, userSessionDetails: userSessionDetails))
+            }
         case .failedRestoringSession:
             showLoginErrorToast()
         case .none:
@@ -508,7 +644,13 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
                 case .switchAccount(let userID):
                     userSessionManager.selectAccount(userID: userID)
                 case .verifyUser(let userID):
-                    presentSessionVerificationScreen(flow: .userInitiator(userID: userID), userSession: userSession, clearingRoute: false)
+                    guard !stateMachine.state.isPresenting(.sessionVerification) else {
+                        MXLog.info("Ignoring the session verification, another verification is in progress.")
+                        return
+                    }
+                    stateMachine.tryEvent(.presentSessionVerification(userID: userSession.clientProxy.userID),
+                                          userInfo: EventUserInfo(animated: true, sessionVerificationRequest: .init(userSession: userSession,
+                                                                                                                    kind: .toUser(userID: userID))))
                 case .logout, .accountDeactivated:
                     stateMachine.tryEvent(.logout)
                 case .clearCache:
@@ -523,7 +665,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         coordinator.start()
         
         if let appRoute {
-            userSessionFlowCoordinator?.handleAppRoute(appRoute, animated: false)
+            handleUserSessionRoute(appRoute, userID: nil, awaitsRoom: false, animated: false)
         } else if let pending = pendingAppRoute.take() {
             if pending.appRoute.isAuthenticationRoute {
                 // TODO: Start a flow to add a new account?
@@ -534,11 +676,6 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     }
     
     private func handleUserSessionRoute(_ appRoute: AppRoute, userID: String?, awaitsRoom: Bool, animated: Bool) {
-        guard presentedSessionVerificationUserID == nil else {
-            MXLog.info("Ignoring an app route while session verification is in progress.")
-            return
-        }
-        
         guard let userSession = userSessionManager.activeSession else {
             fatalError("User session not setup")
         }
@@ -549,25 +686,36 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
             return
         }
         
+        for presentedState in stateMachine.state.presentedStates {
+            switch presentedState {
+            case .sessionVerification:
+                MXLog.info("Ignoring an app route while session verification is in progress.")
+                return
+            case .shareRoomSelection, .permalink:
+                navigationRootCoordinator.setSheetCoordinator(nil) // The route replaces it.
+            case .callScreen(let callScreen, _, _):
+                // Minimise any ongoing call so the route's screen is visible.
+                userSessionManager.session(for: callScreen.userID)?.elementCallService.minimizeCall()
+            case .remoteLogout:
+                break
+            }
+        }
+        
         if awaitsRoom, case .room(let roomID, _) = appRoute {
             userSession.clientProxy.roomsToAwait.insert(roomID)
         }
         
-        minimizeFullScreenCall()
-        
         if case .share(let payload) = appRoute, payload.roomID == nil {
-            presentShareRoomSelection(for: payload, animated: animated)
+            stateMachine.tryEvent(.presentShareRoomSelection, userInfo: EventUserInfo(animated: animated, sharePayload: payload))
             return
         }
         
-        navigationRootCoordinator.setSheetCoordinator(nil)
         userSessionFlowCoordinator?.handleAppRoute(appRoute, animated: animated)
     }
     
     private func stopUserSessionFlow() {
         actionsSubject.send(.closeSecondaryWindows)
         userIndicatorController.retractAllIndicators()
-        navigationRootCoordinator.setSheetCoordinator(nil)
         userSessionFlowCoordinator = nil
     }
     
@@ -587,20 +735,15 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         Task { await userSessionManager.clearCaches(userID: userID) }
     }
     
-    /// Shows the accounts that the server logged out in a fullscreen cover above every account's screens.
-    private func startRemoteLogoutFlow(userSessionDetails: UserSessionDetails) {
-        if let remoteLogoutFlowCoordinator {
-            remoteLogoutFlowCoordinator.appendAdditionalSession(userSessionDetails)
-            return
-        }
-        
+    /// Shows the accounts that the server logged out in a full screen cover.
+    private func startRemoteLogoutFlow(userSessionDetails: UserSessionDetails, animated: Bool) {
         let rootCoordinator = NavigationRootCoordinator()
         let coordinator = RemoteLogoutFlowCoordinator(userSessionDetails: userSessionDetails, navigationRootCoordinator: rootCoordinator)
         coordinator.actionsPublisher
             .sink { [weak self] action in
                 switch action {
                 case .complete:
-                    self?.navigationRootCoordinator.setFullScreenCoverCoordinator(nil)
+                    self?.stateMachine.tryEvent(.stopRemoteLogoutFlow)
                 }
             }
             .store(in: &cancellables)
@@ -608,35 +751,30 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         remoteLogoutFlowCoordinator = coordinator
         coordinator.start()
         
-        navigationRootCoordinator.setFullScreenCoverCoordinator(rootCoordinator) { [weak self] in
+        navigationRootCoordinator.setFullScreenCoverCoordinator(rootCoordinator, animated: animated) { [weak self] in
             self?.remoteLogoutFlowCoordinator = nil
         }
     }
     
     // MARK: - Session Verification
     
-    /// Shows the session verification screen above every account's screens, with the session of the account being verified.
-    private func presentSessionVerificationScreen(flow: SessionVerificationScreenFlow,
-                                                  userSession: UserSessionProtocol,
-                                                  clearingRoute: Bool) { // The route can be handled elsewhere once there's a state machine.
-        guard presentedSessionVerificationUserID == nil else {
-            MXLog.info("Ignoring the session verification, another verification is in progress.")
-            return
-        }
+    /// Shows the session verification screen in a sheet, with the session of the account being verified.
+    private func presentSessionVerificationScreen(for request: SessionVerificationRequest, animated: Bool) {
+        let flow = request.screenFlow
         
-        if clearingRoute {
+        if flow.isResponder {
             // Any sheet from the shown account's screens would block this one.
-            userSessionFlowCoordinator?.clearRoute(animated: true)
+            userSessionFlowCoordinator?.clearRoute(animated: animated)
         }
         
-        guard let sessionVerificationController = userSession.clientProxy.sessionVerificationController else {
+        guard let sessionVerificationController = request.userSession.clientProxy.sessionVerificationController else {
             fatalError("The sessionVerificationController should aways be valid at this point")
         }
         
         let stackCoordinator = NavigationStackCoordinator()
         let coordinator = SessionVerificationScreenCoordinator(parameters: .init(sessionVerificationControllerProxy: sessionVerificationController,
                                                                                  flow: flow,
-                                                                                 userSession: userSession))
+                                                                                 userSession: request.userSession))
         coordinator.actions
             .sink { [weak self] action in
                 switch action {
@@ -648,9 +786,8 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         
         stackCoordinator.setRootCoordinator(coordinator)
         
-        presentedSessionVerificationUserID = userSession.clientProxy.userID
-        navigationRootCoordinator.setSheetCoordinator(stackCoordinator) { [weak self] in
-            self?.presentedSessionVerificationUserID = nil
+        navigationRootCoordinator.setSheetCoordinator(stackCoordinator, animated: animated) { [weak self] in
+            self?.stateMachine.tryEvent(.dismissedSessionVerification)
         }
     }
     
@@ -682,13 +819,15 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         
         let stackCoordinator = NavigationStackCoordinator()
         stackCoordinator.setRootCoordinator(coordinator)
-        navigationRootCoordinator.setSheetCoordinator(stackCoordinator, animated: animated)
+        
+        navigationRootCoordinator.setSheetCoordinator(stackCoordinator, animated: animated) { [weak self] in
+            self?.stateMachine.tryEvent(.dismissedShareRoomSelection)
+        }
     }
     
     /// Finishes a share once its room is known, handing it to the shown account's screens.
     private func completeShare(_ payload: ShareExtensionPayload, roomID: String, animated: Bool) {
-        navigationRootCoordinator.setSheetCoordinator(nil)
-        userSessionFlowCoordinator?.handleAppRoute(.share(payload.withRoomID(roomID)), animated: animated)
+        handleUserSessionRoute(.share(payload.withRoomID(roomID)), userID: nil, awaitsRoom: false, animated: animated)
     }
     
     // MARK: - Calls
@@ -716,55 +855,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         elementCallManager.requestCall(userID: callUserID, roomID: roomID, isVoiceCall: isVoiceCall, answeredFromCallKit: answeredFromCallKit)
     }
     
-    /// Minimizes a full screen call, which would hide the screen a route leads to.
-    private func minimizeFullScreenCall() {
-        guard case .fullScreen(let callScreen) = callScreenStateMachine.state else { return }
-        userSessionManager.session(for: callScreen.userID)?.elementCallService.minimizeCall()
-    }
-    
-    private func configureCallScreenStateMachine() {
-        callScreenStateMachine.addRouteMapping { event, fromState, _ in
-            switch (fromState, event) {
-            case (_, .present(let callScreen)):
-                .fullScreen(callScreen)
-            case (.fullScreen(let callScreen), .minimize):
-                .minimized(callScreen)
-            case (.minimized(let callScreen), .restore):
-                .fullScreen(callScreen)
-            case (.fullScreen, .dismiss), (.minimized, .dismiss):
-                .notPresented
-            default:
-                nil
-            }
-        }
-        
-        callScreenStateMachine.addAnyHandler(.any => .any) { [weak self] context in
-            guard let self else { return }
-            
-            MXLog.info("Call screen transitioning from `\(context.fromState)` to `\(context.toState)` with event `\(String(describing: context.event))`.")
-            
-            switch context.toState {
-            case .fullScreen:
-                navigationRootCoordinator.setMinimizedOverlayBar(nil)
-                navigationRootCoordinator.setOverlayPresentationMode(.fullScreen)
-            case .minimized(let callScreen):
-                navigationRootCoordinator.setMinimizedOverlayBar(callBar(for: callScreen))
-                navigationRootCoordinator.setOverlayPresentationMode(.minimized)
-            case .notPresented:
-                callScreenCancellable = nil
-                callScreenPictureInPictureController = nil
-                navigationRootCoordinator.setMinimizedOverlayBar(nil)
-                navigationRootCoordinator.setOverlayCoordinator(nil)
-            }
-        }
-        
-        callScreenStateMachine.addErrorHandler { context in
-            // These events can be redundant, e.g. a call screen that is asked to go away twice.
-            MXLog.info("Call screen ignoring event `\(String(describing: context.event))` in state `\(context.fromState)`.")
-        }
-    }
-    
-    /// Shows the call screen above every account's screens, with the session of the call's account.
+    /// Applies the call manager's call screen presentation changes.
     private func handleCallScreen(_ presentation: CallScreenPresentation) {
         switch presentation {
         case .present(let userID, let kind):
@@ -773,19 +864,43 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
                 return
             }
             
-            switch kind {
-            case .webView(let call):
-                presentWebCallScreen(for: call, userSession: userSession)
-            case .native:
-                presentNativeCallScreen(userSession: userSession)
+            if kind == .native, ProcessInfo.processInfo.isiOSAppOnMac {
+                openNativeCallWindow(userSession: userSession)
+            } else {
+                stateMachine.tryEvent(.presentCallScreen(.init(userID: userID, isNative: kind == .native)),
+                                      userInfo: EventUserInfo(animated: true, callScreenRequest: .init(userSession: userSession, kind: kind)))
             }
         case .minimize:
-            minimizeCallScreen()
+            stateMachine.tryEvent(.minimizeCallScreen)
         case .restore:
-            restoreCallScreen()
+            if let callScreenPictureInPictureController, callScreenPictureInPictureController.isPictureInPictureActive {
+                MXLog.info("Stopping picture in picture to restore the call screen.")
+                // Stop the picture in picture controller and wait for its action to restore the navigation.
+                callScreenPictureInPictureController.stopPictureInPicture()
+            } else {
+                stateMachine.tryEvent(.restoreCallScreen)
+            }
         case .dismiss:
-            dismissCallScreen()
+            if ProcessInfo.processInfo.isiOSAppOnMac, !stateMachine.state.isPresenting(.callScreen) {
+                // The native call's own window, which isn't part of the state.
+                appMediator.windowManager.closeSecondaryWindow(forType: .call)
+            } else {
+                stateMachine.tryEvent(.dismissCallScreen)
+            }
         }
+    }
+    
+    /// Shows the call screen on the overlay, with the session of the call's account.
+    private func presentCallScreen(for request: CallScreenRequest) {
+        switch request.kind {
+        case .webView(let call):
+            presentWebCallScreen(for: call, userSession: request.userSession)
+        case .native:
+            presentNativeCallScreen(userSession: request.userSession)
+        }
+        
+        navigationRootCoordinator.setMinimizedOverlayBar(nil)
+        navigationRootCoordinator.setOverlayPresentationMode(.fullScreen)
     }
     
     private func presentWebCallScreen(for call: ElementCallServiceAction.RoomCall, userSession: UserSessionProtocol) {
@@ -812,82 +927,60 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
                 case .pictureInPictureIsAvailable(let controller):
                     callScreenPictureInPictureController = controller
                 case .pictureInPictureStarted:
-                    callScreenStateMachine.tryEvent(.minimize)
+                    stateMachine.tryEvent(.minimizeCallScreen)
                 case .pictureInPictureStopped:
-                    callScreenStateMachine.tryEvent(.restore)
+                    stateMachine.tryEvent(.restoreCallScreen)
                 case .dismiss:
-                    callScreenStateMachine.tryEvent(.dismiss)
+                    stateMachine.tryEvent(.dismissCallScreen)
                 }
             }
         
         callScreenPictureInPictureController = nil
         navigationRootCoordinator.setOverlayCoordinator(callScreenCoordinator, animated: true)
-        callScreenStateMachine.tryEvent(.present(.init(userID: userSession.clientProxy.userID, isNative: false)))
         
         analyticsService.track(screen: .RoomCall)
     }
     
     private func presentNativeCallScreen(userSession: UserSessionProtocol) {
         guard let controller = userSession.elementCallService.nativeCallController else {
+            fatalError("The native call controller is missing.")
+        }
+        
+        let parameters = NativeCallScreenCoordinatorParameters(controller: controller)
+        let coordinator = NativeCallScreenCoordinator(parameters: parameters)
+        navigationRootCoordinator.setOverlayCoordinator(coordinator, animated: true)
+        analyticsService.track(screen: .RoomCall)
+    }
+    
+    /// Opens a native call in its own window on Mac, leaving the overlay alone.
+    private func openNativeCallWindow(userSession: UserSessionProtocol) {
+        guard let controller = userSession.elementCallService.nativeCallController else {
             MXLog.error("Cannot present a native call without a call stack")
             return
         }
         
-        let callScreen = PresentedCallScreen(userID: userSession.clientProxy.userID, isNative: true)
-        
-        if case .minimized(callScreen) = callScreenStateMachine.state {
-            callScreenStateMachine.tryEvent(.restore)
-            return
-        }
-        
-        guard callScreenStateMachine.state != .fullScreen(callScreen) else { return }
-        
-        let coordinator = NativeCallScreenCoordinator(parameters: .init(controller: controller))
-        
-        if ProcessInfo.processInfo.isiOSAppOnMac {
-            // The call gets its own window, leaving the overlay alone.
-            appMediator.windowManager.registerCoordinator(coordinator, flowCoordinator: nil, forWindowType: .call)
-        } else {
-            callScreenCancellable = nil
-            navigationRootCoordinator.setOverlayCoordinator(coordinator, animated: true)
-            callScreenStateMachine.tryEvent(.present(callScreen))
-            analyticsService.track(screen: .RoomCall)
-        }
+        let parameters = NativeCallScreenCoordinatorParameters(controller: controller)
+        let coordinator = NativeCallScreenCoordinator(parameters: parameters)
+        appMediator.windowManager.registerCoordinator(coordinator, flowCoordinator: nil, forWindowType: .call)
     }
     
-    private func minimizeCallScreen() {
-        guard case .fullScreen(let callScreen) = callScreenStateMachine.state else { return }
-        
-        guard !callScreen.isNative else {
-            callScreenStateMachine.tryEvent(.minimize)
-            return
-        }
-        
-        guard let callScreenPictureInPictureController else {
-            MXLog.warning("Picture in picture isn't available, dismissing the call screen.")
-            callScreenStateMachine.tryEvent(.dismiss)
-            return
-        }
-        
-        MXLog.info("Starting picture in picture to hide the call screen.")
-        callScreenPictureInPictureController.startPictureInPicture()
-        callScreenStateMachine.tryEvent(.minimize)
-    }
-    
-    private func restoreCallScreen() {
-        switch callScreenStateMachine.state {
-        case .notPresented:
-            break
-        case .fullScreen(let callScreen), .minimized(let callScreen):
-            if !callScreen.isNative, let callScreenPictureInPictureController, callScreenPictureInPictureController.isPictureInPictureActive {
-                MXLog.info("Returning to the call on screen.")
-                // Stopping comes back as `.pictureInPictureStopped`, which restores the screen.
-                callScreenPictureInPictureController.stopPictureInPicture()
-            } else {
-                // Nothing would come back when picture in picture isn't running, e.g. when it failed to start.
-                callScreenStateMachine.tryEvent(.restore)
+    private func minimizeCallScreen(_ callScreen: PresentedCallScreen) {
+        if !callScreen.isNative {
+            guard let callScreenPictureInPictureController else {
+                MXLog.warning("Picture in picture isn't available, dismissing the call screen.")
+                stateMachine.tryEvent(.dismissCallScreen)
+                return
+            }
+            
+            // Already running when the user started picture in picture.
+            if !callScreenPictureInPictureController.isPictureInPictureActive {
+                MXLog.info("Starting picture in picture to hide the call screen.")
+                callScreenPictureInPictureController.startPictureInPicture()
             }
         }
+        
+        navigationRootCoordinator.setMinimizedOverlayBar(callBar(for: callScreen))
+        navigationRootCoordinator.setOverlayPresentationMode(.minimized)
     }
     
     /// The bar leading back to a minimized native call. A web view call minimizes to picture in picture instead.
@@ -903,18 +996,20 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     }
     
     private func returnToMinimizedCall(_ callScreen: PresentedCallScreen) {
-        guard callScreenStateMachine.state == .minimized(callScreen) else { return }
+        guard stateMachine.state.presented?.callScreen == callScreen,
+              stateMachine.state.presented?.isCallScreenMinimized == true else {
+            return
+        }
         
         userSessionManager.session(for: callScreen.userID)?.elementCallService.restoreNativeCall()
-        callScreenStateMachine.tryEvent(.restore)
+        stateMachine.tryEvent(.restoreCallScreen)
     }
     
     private func dismissCallScreen() {
-        if ProcessInfo.processInfo.isiOSAppOnMac {
-            appMediator.windowManager.closeSecondaryWindow(forType: .call)
-        }
-        
-        callScreenStateMachine.tryEvent(.dismiss)
+        callScreenCancellable = nil
+        callScreenPictureInPictureController = nil
+        navigationRootCoordinator.setMinimizedOverlayBar(nil)
+        navigationRootCoordinator.setOverlayCoordinator(nil)
     }
     
     // MARK: - User Indicators
@@ -939,11 +1034,153 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
     }
 }
 
+private extension RootFlowCoordinator.State {
+    /// Everything presented above the root.
+    var presented: RootFlowCoordinator.PresentedState? {
+        switch self {
+        case .initial(let presented),
+             .authenticationFlow(_, let presented),
+             .userSessionFlow(_, let presented),
+             .clearingCache(_, let presented),
+             .loggingOut(_, let presented):
+            presented
+        }
+    }
+    
+    /// Similar to ``presented`` but with previous states mapped into an array, most recently presented first.
+    var presentedStates: [RootFlowCoordinator.PresentedState] {
+        guard let presented else { return [] }
+        return Array(sequence(first: presented) { $0.previousState })
+    }
+    
+    /// Whether anything of the given kind is presented above the root.
+    func isPresenting(_ kind: RootFlowCoordinator.PresentedState.Kind) -> Bool {
+        presented?.contains(kind) ?? false
+    }
+    
+    /// Whether a new sheet can be presented. An ongoing verification intentionally takes priority,
+    /// whereas any other sheet is free to be replaced by the new sheet.
+    var canPresentSheet: Bool {
+        !isPresenting(.sessionVerification)
+    }
+    
+    /// A new copy of the state with the root preserved and the given presentation state applied.
+    func presenting(_ presented: RootFlowCoordinator.PresentedState?) -> Self {
+        switch self {
+        case .initial:
+            .initial(presented: presented)
+        case .authenticationFlow(let isAddingAccount, _):
+            .authenticationFlow(isAddingAccount: isAddingAccount, presented: presented)
+        case .userSessionFlow(let userID, _):
+            .userSessionFlow(userID: userID, presented: presented)
+        case .clearingCache(let userID, _):
+            .clearingCache(userID: userID, presented: presented)
+        case .loggingOut(let userID, _):
+            .loggingOut(userID: userID, presented: presented)
+        }
+    }
+    
+    /// A new copy of the state with the most recent presentation of the given kind taken out.
+    func removingPresented(_ kind: RootFlowCoordinator.PresentedState.Kind) -> Self {
+        presenting(presented?.transforming(kind) { $0.previousState })
+    }
+    
+    /// A new copy of the state with its call screen updated to be minimised/restored or optionally replaced by a new call.
+    func replacingCallScreen(with callScreen: RootFlowCoordinator.PresentedCallScreen? = nil, isMinimized: Bool) -> Self {
+        presenting(presented?.transforming(.callScreen) { presented in
+            guard case .callScreen(let currentCallScreen, _, let previousState) = presented else { return presented }
+            return .callScreen(callScreen ?? currentCallScreen, isMinimized: isMinimized, previousState: previousState)
+        })
+    }
+}
+
+private extension RootFlowCoordinator.PresentedState {
+    enum Kind { case shareRoomSelection, sessionVerification, permalink, remoteLogout, callScreen }
+    
+    var kind: Kind {
+        switch self {
+        case .shareRoomSelection: .shareRoomSelection
+        case .sessionVerification: .sessionVerification
+        case .permalink: .permalink
+        case .remoteLogout: .remoteLogout
+        case .callScreen: .callScreen
+        }
+    }
+    
+    /// The account being verified, or `nil` when there's no session verification.
+    var sessionVerificationUserID: String? {
+        switch self {
+        case .sessionVerification(let userID, _): userID
+        default: previousState?.sessionVerificationUserID
+        }
+    }
+    
+    /// The call screen, or `nil` when there isn't one.
+    var callScreen: RootFlowCoordinator.PresentedCallScreen? {
+        switch self {
+        case .callScreen(let callScreen, _, _): callScreen
+        default: previousState?.callScreen
+        }
+    }
+    
+    /// Whether the call screen is minimized, or `nil` when there isn't one.
+    var isCallScreenMinimized: Bool? {
+        switch self {
+        case .callScreen(_, let isMinimized, _): isMinimized
+        default: previousState?.isCallScreenMinimized
+        }
+    }
+    
+    /// Whether this or anything presented before it is of the given kind.
+    func contains(_ kind: Kind) -> Bool {
+        self.kind == kind || previousState?.contains(kind) == true
+    }
+    
+    /// What was presented before this.
+    var previousState: Self? {
+        switch self {
+        case .shareRoomSelection(let previousState),
+             .sessionVerification(_, let previousState),
+             .permalink(let previousState),
+             .remoteLogout(let previousState),
+             .callScreen(_, _, let previousState):
+            previousState
+        }
+    }
+    
+    /// This presented after something else instead.
+    func replacingPreviousState(with previousState: Self?) -> Self {
+        switch self {
+        case .shareRoomSelection:
+            .shareRoomSelection(previousState: previousState)
+        case .sessionVerification(let userID, _):
+            .sessionVerification(userID: userID, previousState: previousState)
+        case .permalink:
+            .permalink(previousState: previousState)
+        case .remoteLogout:
+            .remoteLogout(previousState: previousState)
+        case .callScreen(let callScreen, let isMinimized, _):
+            .callScreen(callScreen, isMinimized: isMinimized, previousState: previousState)
+        }
+    }
+    
+    /// This with the most recent presentation of the given kind transformed, keeping everything presented after it.
+    /// Unchanged when there's nothing of that kind.
+    func transforming(_ kind: Kind, _ transform: (Self) -> Self?) -> Self? {
+        if self.kind == kind {
+            return transform(self)
+        }
+        
+        return replacingPreviousState(with: previousState?.transforming(kind, transform))
+    }
+}
+
 private extension SessionVerificationRequest {
     var screenFlow: SessionVerificationScreenFlow {
-        switch sender {
-        case .ownDevice: .deviceResponder(requestDetails: details)
-        case .otherUser: .userResponder(requestDetails: details)
+        switch kind {
+        case .fromOwnDevice(let details): .deviceResponder(requestDetails: details)
+        case .fromOtherUser(let details): .userResponder(requestDetails: details)
+        case .toUser(let userID): .userInitiator(userID: userID)
         }
     }
 }
