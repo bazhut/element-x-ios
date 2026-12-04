@@ -16,6 +16,7 @@ struct EmojiPickerScreenCoordinatorParameters {
     let emojiProvider: EmojiProviderProtocol
     /// Provides the custom images offered alongside the emojis, if any.
     var imagePackProvider: ImagePackProviderProtocol?
+    /// Loads the images of custom emojis.
     var mediaProvider: MediaProviderProtocol?
     /// A continuation that yields the selected emoji.
     let continuation: EmojiPickerScreenContinuation
