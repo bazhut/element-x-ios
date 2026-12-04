@@ -60,9 +60,14 @@ class EmojiPickerScreenViewModel: EmojiPickerScreenViewModelType, EmojiPickerScr
     // MARK: - Private
     
     /// Shows the frequently used emojis and images first, then the room's image packs, then the user's custom emoji packs,
-    /// then the emoji categories.
+    /// then the emoji categories. Stickers only show the room's sticker packs.
     private func updateCategories() async {
         let searchString = searchString
+        guard state.mode != .sticker else {
+            state.categories = filter(imagePacks: imagePacks, searchString: searchString)
+            return
+        }
+        
         let emojiCategories = await emojiProvider.categories(searchString: searchString)
             .filter { $0.id != EmojiCategory.frequentlyUsedCategoryIdentifier }
         let roomPacks = filter(imagePacks: imagePacks, searchString: searchString)
@@ -84,9 +89,11 @@ class EmojiPickerScreenViewModel: EmojiPickerScreenViewModelType, EmojiPickerScr
     private func loadImagePacks() async {
         guard let imagePackProvider, case let .success(packs) = await imagePackProvider.imagePacks() else { return }
         
-        imagePacks = packs.filter(\.isEmoticonPack).map { pack in
+        let isSticker = state.mode == .sticker
+        let fallbackName = isSticker ? L10n.commonStickers : L10n.a11yCustomEmoji
+        imagePacks = packs.filter { isSticker ? $0.isStickerPack : $0.isEmoticonPack }.map { pack in
             let images = pack.images.map { EmojiPickerEmojiViewData(id: "\(pack.id)-\($0.shortcode)", item: .customImage($0)) }
-            return EmojiPickerEmojiCategoryViewData(id: pack.id, emojis: images, customName: pack.displayName ?? L10n.a11yCustomEmoji)
+            return EmojiPickerEmojiCategoryViewData(id: pack.id, emojis: images, customName: pack.displayName ?? fallbackName, subtitle: pack.attribution)
         }
         await updateCategories()
     }
@@ -99,7 +106,7 @@ class EmojiPickerScreenViewModel: EmojiPickerScreenViewModelType, EmojiPickerScr
                 guard case let .customImage(image) = emoji.item else { return false }
                 return image.shortcode.localizedCaseInsensitiveContains(searchString)
             }
-            return images.isEmpty ? nil : EmojiPickerEmojiCategoryViewData(id: pack.id, emojis: images, customName: pack.customName)
+            return images.isEmpty ? nil : EmojiPickerEmojiCategoryViewData(id: pack.id, emojis: images, customName: pack.customName, subtitle: pack.subtitle)
         }
     }
     
@@ -132,7 +139,9 @@ class EmojiPickerScreenViewModel: EmojiPickerScreenViewModelType, EmojiPickerScr
     }
     
     private func selectEmoji(_ emoji: EmojiPickerEmojiViewData) {
-        emojiProvider.markEmojiAsFrequentlyUsed(emoji.item.key)
+        if state.mode != .sticker {
+            emojiProvider.markEmojiAsFrequentlyUsed(emoji.item.key)
+        }
         
         continuation.yield(emoji.item)
         continuation.finish()

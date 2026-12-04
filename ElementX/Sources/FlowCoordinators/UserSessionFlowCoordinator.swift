@@ -13,7 +13,7 @@ import SwiftUI
 
 enum UserSessionFlowCoordinatorAction {
     case addAccount
-    case switchAccount(userID: String)
+    case switchAccount(userID: String, animated: Bool)
     case verifyUser(userID: String)
     
     case logout
@@ -90,7 +90,6 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
                                           userSettings: flowParameters.userSession.userSettings)
         
         navigationTabCoordinator = NavigationTabCoordinator()
-        navigationRootCoordinator.setRootCoordinator(navigationTabCoordinator)
         
         let chatsSplitCoordinator = NavigationSplitCoordinator(placeholderCoordinator: PlaceholderScreenCoordinator(hideBrandChrome: flowParameters.userSession.userSettings.app.hideBrandChrome))
         chatsTabFlowCoordinator = ChatsTabFlowCoordinator(navigationSplitCoordinator: chatsSplitCoordinator,
@@ -158,6 +157,7 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
     }
     
     func start(animated: Bool) {
+        navigationRootCoordinator.setRootCoordinator(navigationTabCoordinator, animated: animated)
         stateMachine.tryEvent(.start)
     }
     
@@ -252,6 +252,9 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
                     navigationTabCoordinator.selectedTab = .chats
                 case .showSettings:
                     handleAppRoute(.settings, animated: true)
+                case .switchAccount(let userID):
+                    // Disable animations to stop a weird toolbar transition right next to the interaction.
+                    actionsSubject.send(.switchAccount(userID: userID, animated: false))
                 case .verifyUser(let userID):
                     actionsSubject.send(.verifyUser(userID: userID))
                 case .addAccount:
@@ -268,6 +271,9 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
                     actionsSubject.send(.verifyUser(userID: userID))
                 case .showSettings:
                     stateMachine.tryEvent(.showSettingsScreen)
+                case .switchAccount(let userID):
+                    // Disable animations to stop a weird toolbar transition right next to the interaction.
+                    actionsSubject.send(.switchAccount(userID: userID, animated: false))
                 }
             }
             .store(in: &cancellables)
@@ -397,7 +403,7 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
             case .addAccount:
                 actionsSubject.send(.addAccount)
             case .switchAccount(let userID):
-                actionsSubject.send(.switchAccount(userID: userID))
+                actionsSubject.send(.switchAccount(userID: userID, animated: true))
                 
             case .dismiss:
                 navigationTabCoordinator.setSheetCoordinator(nil)
