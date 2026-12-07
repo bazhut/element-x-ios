@@ -127,7 +127,8 @@ final class NativeCallStackTests {
                                     analytics: nil)
         var presentations: [NativeCallPresentation] = []
         let cancellable = stack.actions.sink { presentations.append($0) }
-        stack.handleCallRequest(roomProxy: roomProxy(id: "!room:example.com"), isVoiceCall: true, answeredFromCallKit: false)
+        // A direct chat joins without the lobby, which a call can't be minimized from.
+        stack.handleCallRequest(roomProxy: roomProxy(id: "!dm:example.com", isDirect: true), isVoiceCall: true, answeredFromCallKit: false)
         
         let deferred = deferFulfillment(stack.actions) { $0 == .minimize }
         stack.minimize()
