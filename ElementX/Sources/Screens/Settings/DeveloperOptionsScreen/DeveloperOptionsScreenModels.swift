@@ -65,7 +65,8 @@ protocol DeveloperOptionsProtocol: AnyObject {
     var prominentInvitesFilterEnabled: Bool { get set }
     
     var viewSourceEnabled: Bool { get set }
-    var linkPreviewsEnabled: Bool { get set }
+    var unencryptedRoomsLinkPreviewsEnabled: Bool { get set }
+    var encryptedRoomsLinkPreviewsMode: LinkPreviewMode { get set }
     var jumpToReadMarkerEnabled: Bool { get set }
     
     var linkNewDeviceEnabled: Bool { get set }
@@ -76,8 +77,6 @@ protocol DeveloperOptionsProtocol: AnyObject {
     var multiAccountEnabledPublisher: AnyPublisher<Bool, Never> { get }
     var hasSeenMultiAccountAnnouncement: Bool { get set }
     var hasSeenMultiAccountGestureBanner: Bool { get set }
-    
-    var nativeCallEnabled: Bool { get set }
     
     var snowEnabled: Bool { get set }
 }

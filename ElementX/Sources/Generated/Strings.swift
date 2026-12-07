@@ -452,6 +452,8 @@ internal nonisolated enum L10n {
   internal static var actionTranslate: String { return L10n.tr("Localizable", "action_translate") }
   /// Try again
   internal static var actionTryAgain: String { return L10n.tr("Localizable", "action_try_again") }
+  /// Undo
+  internal static var actionUndo: String { return L10n.tr("Localizable", "action_undo") }
   /// Unpin
   internal static var actionUnpin: String { return L10n.tr("Localizable", "action_unpin") }
   /// Video call
@@ -2216,6 +2218,10 @@ internal nonisolated enum L10n {
   internal static var screenLabsEnableKnocking: String { return L10n.tr("Localizable", "screen_labs_enable_knocking") }
   /// Users can request access to a room that is not open for anyone to join. Stable on mobile, web implementation exists but is experimental.
   internal static var screenLabsEnableKnockingDescription: String { return L10n.tr("Localizable", "screen_labs_enable_knocking_description") }
+  /// Enable native Element Call
+  internal static var screenLabsEnableNativeCalls: String { return L10n.tr("Localizable", "screen_labs_enable_native_calls") }
+  /// Get the latest calling features and an updated interface developed specifically for iOS.
+  internal static var screenLabsEnableNativeCallsDescriptionIos: String { return L10n.tr("Localizable", "screen_labs_enable_native_calls_description_ios") }
   /// Enable thread replies
   internal static var screenLabsEnableThreads: String { return L10n.tr("Localizable", "screen_labs_enable_threads") }
   /// The app will restart to apply this change.
@@ -2416,6 +2422,18 @@ internal nonisolated enum L10n {
   internal static var screenMediaPickerErrorFailedSelection: String { return L10n.tr("Localizable", "screen_media_picker_error_failed_selection") }
   /// Draw
   internal static var screenMediaUploadPreviewA11yDraw: String { return L10n.tr("Localizable", "screen_media_upload_preview_a11y_draw") }
+  /// Blur
+  internal static var screenMediaUploadPreviewA11yMarkupBlur: String { return L10n.tr("Localizable", "screen_media_upload_preview_a11y_markup_blur") }
+  /// Pick a colour
+  internal static var screenMediaUploadPreviewA11yMarkupColor: String { return L10n.tr("Localizable", "screen_media_upload_preview_a11y_markup_color") }
+  /// Draw on image
+  internal static var screenMediaUploadPreviewA11yMarkupOpen: String { return L10n.tr("Localizable", "screen_media_upload_preview_a11y_markup_open") }
+  /// Regular pen
+  internal static var screenMediaUploadPreviewA11yMarkupPenRegular: String { return L10n.tr("Localizable", "screen_media_upload_preview_a11y_markup_pen_regular") }
+  /// Thick pen
+  internal static var screenMediaUploadPreviewA11yMarkupPenThick: String { return L10n.tr("Localizable", "screen_media_upload_preview_a11y_markup_pen_thick") }
+  /// Thin pen
+  internal static var screenMediaUploadPreviewA11yMarkupPenThin: String { return L10n.tr("Localizable", "screen_media_upload_preview_a11y_markup_pen_thin") }
   /// Captions might not be visible to people using older apps.
   internal static var screenMediaUploadPreviewCaptionWarning: String { return L10n.tr("Localizable", "screen_media_upload_preview_caption_warning") }
   /// Tap to change the video upload quality

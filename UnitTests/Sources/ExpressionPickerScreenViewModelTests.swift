@@ -11,11 +11,11 @@ import Foundation
 import Testing
 
 @MainActor
-struct EmojiPickerScreenViewModelTests {
-    var emojiPickerStream: AsyncStream<EmojiPickerItem>!
+struct ExpressionPickerScreenViewModelTests {
+    var expressionPickerStream: AsyncStream<ExpressionPickerItem>!
     
-    var viewModel: EmojiPickerScreenViewModel!
-    var context: EmojiPickerScreenViewModel.Context {
+    var viewModel: ExpressionPickerScreenViewModel!
+    var context: ExpressionPickerScreenViewModel.Context {
         viewModel.context
     }
     
@@ -31,7 +31,7 @@ struct EmojiPickerScreenViewModelTests {
         
         // Then the screen should dismiss and yield the emoji before finishing the stream.
         try await deferred.fulfill()
-        var iterator = emojiPickerStream.makeAsyncIterator()
+        var iterator = expressionPickerStream.makeAsyncIterator()
         #expect(await iterator.next() == .emoji(reaction))
         #expect(await iterator.next() == nil)
     }
@@ -45,7 +45,7 @@ struct EmojiPickerScreenViewModelTests {
         viewModel.stop()
         
         // Then the stream should finish without yielding an emoji.
-        var iterator = emojiPickerStream.makeAsyncIterator()
+        var iterator = expressionPickerStream.makeAsyncIterator()
         #expect(await iterator.next() == nil)
     }
     
@@ -84,7 +84,7 @@ struct EmojiPickerScreenViewModelTests {
         
         // Then the screen should dismiss and yield the image.
         try await deferred.fulfill()
-        var iterator = emojiPickerStream.makeAsyncIterator()
+        var iterator = expressionPickerStream.makeAsyncIterator()
         #expect(await iterator.next() == .customImage(blobcat))
         #expect(await iterator.next() == nil)
         
@@ -96,8 +96,8 @@ struct EmojiPickerScreenViewModelTests {
     }
     
     @Test("The user's custom emojis are offered for reactions but not for a user status",
-          arguments: [(EmojiPickerScreenMode.reaction, true), (.userStatus, false)])
-    mutating func userCustomEmojis(mode: EmojiPickerScreenMode, isOffered: Bool) async throws {
+          arguments: [(ExpressionPickerScreenMode.reaction, true), (.userStatus, false)])
+    mutating func userCustomEmojis(mode: ExpressionPickerScreenMode, isOffered: Bool) async throws {
         // Given a user with a custom emoji pack.
         let emojiProvider = makeEmojiProvider(userEmotes: #"{ "images": { "parrot": { "url": "mxc://example.com/parrot" } } }"#)
         
@@ -162,26 +162,26 @@ struct EmojiPickerScreenViewModelTests {
         
         // Then the sticker should be yielded, without becoming a frequently used reaction.
         try await deferred.fulfill()
-        var iterator = emojiPickerStream.makeAsyncIterator()
+        var iterator = expressionPickerStream.makeAsyncIterator()
         #expect(await iterator.next() == .customImage(sticker))
         #expect(EmojiProvider(userSettings: userSettings).frequentlyUsedSystemEmojis().isEmpty)
     }
     
     // MARK: - Helpers
     
-    private mutating func setupViewModel(mode: EmojiPickerScreenMode = .reaction,
+    private mutating func setupViewModel(mode: ExpressionPickerScreenMode = .reaction,
                                          selectedEmojis: Set<String> = [],
                                          imagePackProvider: ImagePackProviderProtocol? = nil,
                                          emojiProvider: EmojiProviderProtocol? = nil,
                                          userSettings: UserSettings = .mock()) {
-        let (stream, continuation) = AsyncStream<EmojiPickerItem>.makeStream()
-        emojiPickerStream = stream
+        let (stream, continuation) = AsyncStream<ExpressionPickerItem>.makeStream()
+        expressionPickerStream = stream
         
-        viewModel = EmojiPickerScreenViewModel(mode: mode,
-                                               selectedEmojis: selectedEmojis,
-                                               emojiProvider: emojiProvider ?? EmojiProvider(userSettings: userSettings),
-                                               imagePackProvider: imagePackProvider,
-                                               continuation: continuation)
+        viewModel = ExpressionPickerScreenViewModel(mode: mode,
+                                                    selectedEmojis: selectedEmojis,
+                                                    emojiProvider: emojiProvider ?? EmojiProvider(userSettings: userSettings),
+                                                    imagePackProvider: imagePackProvider,
+                                                    continuation: continuation)
     }
     
     private func makeEmojiProvider(userEmotes: String) -> EmojiProvider {
@@ -197,7 +197,7 @@ struct EmojiPickerScreenViewModelTests {
     }
 }
 
-private extension EmojiPickerEmojiCategoryViewData {
+private extension ExpressionPickerEmojiCategoryViewData {
     var customImages: [ImagePack.Image] {
         emojis.compactMap { emoji in
             guard case let .customImage(image) = emoji.item else { return nil }

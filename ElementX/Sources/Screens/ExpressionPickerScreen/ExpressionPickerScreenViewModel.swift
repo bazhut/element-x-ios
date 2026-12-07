@@ -9,28 +9,28 @@
 import Combine
 import SwiftUI
 
-typealias EmojiPickerScreenViewModelType = StateStoreViewModelV2<EmojiPickerScreenViewState, EmojiPickerScreenViewAction>
+typealias ExpressionPickerScreenViewModelType = StateStoreViewModelV2<ExpressionPickerScreenViewState, ExpressionPickerScreenViewAction>
 
-class EmojiPickerScreenViewModel: EmojiPickerScreenViewModelType, EmojiPickerScreenViewModelProtocol {
+class ExpressionPickerScreenViewModel: ExpressionPickerScreenViewModelType, ExpressionPickerScreenViewModelProtocol {
     private let emojiProvider: EmojiProviderProtocol
     private let imagePackProvider: ImagePackProviderProtocol?
-    private let continuation: EmojiPickerScreenContinuation
+    private let continuation: ExpressionPickerScreenContinuation
     
-    private var imagePacks: [EmojiPickerEmojiCategoryViewData] = []
+    private var imagePacks: [ExpressionPickerEmojiCategoryViewData] = []
     private var searchString = ""
     
-    private var actionsSubject: PassthroughSubject<EmojiPickerScreenViewModelAction, Never> = .init()
-    var actions: AnyPublisher<EmojiPickerScreenViewModelAction, Never> {
+    private var actionsSubject: PassthroughSubject<ExpressionPickerScreenViewModelAction, Never> = .init()
+    var actions: AnyPublisher<ExpressionPickerScreenViewModelAction, Never> {
         actionsSubject.eraseToAnyPublisher()
     }
     
-    init(mode: EmojiPickerScreenMode = .reaction,
+    init(mode: ExpressionPickerScreenMode = .reaction,
          selectedEmojis: Set<String>,
          emojiProvider: EmojiProviderProtocol,
          imagePackProvider: ImagePackProviderProtocol? = nil,
          mediaProvider: MediaProviderProtocol? = nil,
-         continuation: EmojiPickerScreenContinuation) {
-        let initialViewState = EmojiPickerScreenViewState(mode: mode, categories: [], selectedEmojis: selectedEmojis)
+         continuation: ExpressionPickerScreenContinuation) {
+        let initialViewState = ExpressionPickerScreenViewState(mode: mode, categories: [], selectedEmojis: selectedEmojis)
         self.emojiProvider = emojiProvider
         self.imagePackProvider = imagePackProvider
         self.continuation = continuation
@@ -45,7 +45,7 @@ class EmojiPickerScreenViewModel: EmojiPickerScreenViewModelType, EmojiPickerScr
         continuation.finish() // Ensure the continuation always finishes even without a selection.
     }
     
-    override func process(viewAction: EmojiPickerScreenViewAction) {
+    override func process(viewAction: ExpressionPickerScreenViewAction) {
         switch viewAction {
         case let .search(searchString: searchString):
             self.searchString = searchString
@@ -76,13 +76,13 @@ class EmojiPickerScreenViewModel: EmojiPickerScreenViewModelType, EmojiPickerScr
         
         let itemsByKey = Dictionary(categories.flatMap(\.emojis).map { ($0.item.key, $0.item) }) { first, _ in first }
         let frequentlyUsed = emojiProvider.frequentlyUsedSystemEmojis().prefix(20).compactMap { key in
-            itemsByKey[key].map { EmojiPickerEmojiViewData(id: "\(EmojiCategory.frequentlyUsedCategoryIdentifier)-\(key)", item: $0) }
+            itemsByKey[key].map { ExpressionPickerEmojiViewData(id: "\(EmojiCategory.frequentlyUsedCategoryIdentifier)-\(key)", item: $0) }
         }
         
         state.categories = if frequentlyUsed.isEmpty {
             categories
         } else {
-            [EmojiPickerEmojiCategoryViewData(id: EmojiCategory.frequentlyUsedCategoryIdentifier, emojis: frequentlyUsed)] + categories
+            [ExpressionPickerEmojiCategoryViewData(id: EmojiCategory.frequentlyUsedCategoryIdentifier, emojis: frequentlyUsed)] + categories
         }
     }
     
@@ -92,13 +92,13 @@ class EmojiPickerScreenViewModel: EmojiPickerScreenViewModelType, EmojiPickerScr
         let isSticker = state.mode == .sticker
         let fallbackName = isSticker ? L10n.commonStickers : L10n.a11yCustomEmoji
         imagePacks = packs.filter { isSticker ? $0.isStickerPack : $0.isEmoticonPack }.map { pack in
-            let images = pack.images.map { EmojiPickerEmojiViewData(id: "\(pack.id)-\($0.shortcode)", item: .customImage($0)) }
-            return EmojiPickerEmojiCategoryViewData(id: pack.id, emojis: images, customName: pack.displayName ?? fallbackName, subtitle: pack.attribution)
+            let images = pack.images.map { ExpressionPickerEmojiViewData(id: "\(pack.id)-\($0.shortcode)", item: .customImage($0)) }
+            return ExpressionPickerEmojiCategoryViewData(id: pack.id, emojis: images, customName: pack.displayName ?? fallbackName, subtitle: pack.attribution)
         }
         await updateCategories()
     }
     
-    private func filter(imagePacks: [EmojiPickerEmojiCategoryViewData], searchString: String) -> [EmojiPickerEmojiCategoryViewData] {
+    private func filter(imagePacks: [ExpressionPickerEmojiCategoryViewData], searchString: String) -> [ExpressionPickerEmojiCategoryViewData] {
         guard !searchString.isBlank else { return imagePacks }
         
         return imagePacks.compactMap { pack in
@@ -106,27 +106,27 @@ class EmojiPickerScreenViewModel: EmojiPickerScreenViewModelType, EmojiPickerScr
                 guard case let .customImage(image) = emoji.item else { return false }
                 return image.shortcode.localizedCaseInsensitiveContains(searchString)
             }
-            return images.isEmpty ? nil : EmojiPickerEmojiCategoryViewData(id: pack.id, emojis: images, customName: pack.customName, subtitle: pack.subtitle)
+            return images.isEmpty ? nil : ExpressionPickerEmojiCategoryViewData(id: pack.id, emojis: images, customName: pack.customName, subtitle: pack.subtitle)
         }
     }
     
     /// Converts the emoji provider's categories, which include the user's custom emoji packs, skipping the custom emojis
     /// whose key is in `excludingKeys` as they're already offered by the room's packs.
-    private func convert(emojiCategories: [EmojiCategory], excludingKeys: Set<String>) -> [EmojiPickerEmojiCategoryViewData] {
+    private func convert(emojiCategories: [EmojiCategory], excludingKeys: Set<String>) -> [ExpressionPickerEmojiCategoryViewData] {
         emojiCategories.compactMap { emojiCategory in
-            let emojisViewData: [EmojiPickerEmojiViewData] = emojiCategory.emojis.compactMap { emojiItem in
+            let emojisViewData: [ExpressionPickerEmojiViewData] = emojiCategory.emojis.compactMap { emojiItem in
                 guard let item = pickerItem(for: emojiItem), !excludingKeys.contains(item.key) else { return nil }
-                return EmojiPickerEmojiViewData(id: "\(emojiCategory.id)-\(emojiItem.id)", item: item)
+                return ExpressionPickerEmojiViewData(id: "\(emojiCategory.id)-\(emojiItem.id)", item: item)
             }
             
             guard !emojisViewData.isEmpty else { return nil }
             
             let customName = emojiCategory.id.hasPrefix(EmojiCategory.customEmojiCategoryIdentifierPrefix) ? emojiCategory.name ?? L10n.a11yCustomEmoji : nil
-            return EmojiPickerEmojiCategoryViewData(id: emojiCategory.id, emojis: emojisViewData, customName: customName)
+            return ExpressionPickerEmojiCategoryViewData(id: emojiCategory.id, emojis: emojisViewData, customName: customName)
         }
     }
     
-    private func pickerItem(for emojiItem: EmojiItem) -> EmojiPickerItem? {
+    private func pickerItem(for emojiItem: EmojiItem) -> ExpressionPickerItem? {
         guard let imageURL = emojiItem.imageURL else { return .emoji(emojiItem.unicode) }
         // A status is plain text, so it can't hold a custom emoji.
         guard state.mode == .reaction else { return nil }
@@ -138,7 +138,7 @@ class EmojiPickerScreenViewModel: EmojiPickerScreenViewModelType, EmojiPickerScr
         return .customImage(ImagePack.Image(shortcode: shortcode, body: emojiItem.keywords.first ?? shortcode, mediaSource: mediaSource))
     }
     
-    private func selectEmoji(_ emoji: EmojiPickerEmojiViewData) {
+    private func selectEmoji(_ emoji: ExpressionPickerEmojiViewData) {
         if state.mode != .sticker {
             emojiProvider.markEmojiAsFrequentlyUsed(emoji.item.key)
         }

@@ -75,7 +75,7 @@ packages:
   # Element/Matrix dependencies
   MatrixRustSDK:
     url: https://github.com/element-hq/matrix-rust-components-swift
-    exactVersion: 26.12.02
+    exactVersion: 26.12.04
     # path: ../matrix-rust-sdk
   Compound:
     path: compound-ios
@@ -90,7 +90,7 @@ packages:
     exactVersion: 0.29.0
   ElementCall:
     url: https://github.com/element-hq/element-call-ios # Native implementation
-    exactVersion: 0.3.0
+    exactVersion: 0.3.1
     # path: ../element-call-ios
   Emojibase:
     url: https://github.com/matrix-org/emojibase-bindings
