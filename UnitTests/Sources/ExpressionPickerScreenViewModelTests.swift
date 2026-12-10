@@ -95,6 +95,47 @@ struct ExpressionPickerScreenViewModelTests {
         #expect(context.viewState.categories.first?.customImages == [blobcat])
     }
     
+    @Test("The user's custom emojis are offered for reactions but not for a user status",
+          arguments: [(ExpressionPickerScreenMode.reaction, true), (.userStatus, false)])
+    mutating func userCustomEmojis(mode: ExpressionPickerScreenMode, isOffered: Bool) async throws {
+        // Given a user with a custom emoji pack.
+        let emojiProvider = makeEmojiProvider(userEmotes: #"{ "images": { "parrot": { "url": "mxc://example.com/parrot" } } }"#)
+        
+        // When the picker loads its emojis.
+        setupViewModel(mode: mode, emojiProvider: emojiProvider)
+        let deferred = deferFulfillment(context.observe(\.viewState.categories)) { !$0.isEmpty }
+        try await deferred.fulfill()
+        
+        // Then the custom emoji is only offered when it can be used.
+        let customImage = context.viewState.categories.flatMap(\.customImages).first
+        #expect((customImage?.mediaSource.url.absoluteString == "mxc://example.com/parrot") == isOffered)
+        #expect(customImage?.body == (isOffered ? "parrot" : nil))
+    }
+    
+    @Test("The user's custom emojis come after the room's packs, without the images the room already offers")
+    mutating func userCustomEmojisAfterRoomPacks() async throws {
+        // Given a room pack and a user pack that share an image.
+        let blobcat = try makeCustomImage("blobcat")
+        let imagePackProvider = ImagePackProviderMock()
+        imagePackProvider.imagePacksReturnValue = .success([
+            ImagePack(id: "room", displayName: "Room", isEmoticonPack: true, isStickerPack: false, images: [blobcat])
+        ])
+        let emojiProvider = makeEmojiProvider(userEmotes: #"""
+        { "pack": { "display_name": "Mine" },
+          "images": { "blobcat": { "url": "mxc://example.org/blobcat" }, "parrot": { "url": "mxc://example.org/parrot" } } }
+        """#)
+        
+        // When the picker loads the room's packs.
+        setupViewModel(imagePackProvider: imagePackProvider, emojiProvider: emojiProvider)
+        let deferred = deferFulfillment(context.observe(\.viewState.categories)) { $0.first?.name == "Room" }
+        try await deferred.fulfill()
+        
+        // Then the room's pack comes first, followed by the user's pack without the shared image.
+        let customCategories = context.viewState.categories.filter { !$0.customImages.isEmpty }
+        #expect(customCategories.map(\.name) == ["Room", "Mine"])
+        #expect(customCategories.last?.customImages.map(\.shortcode) == ["parrot"])
+    }
+    
     @Test("The sticker picker only offers the sticker packs and yields the picked sticker")
     mutating func selectSticker() async throws {
         // Given a sticker picker for a room with an emoticon pack and an unnamed sticker pack.
@@ -128,15 +169,27 @@ struct ExpressionPickerScreenViewModelTests {
     
     // MARK: - Helpers
     
-    private mutating func setupViewModel(mode: ExpressionPickerScreenMode = .reaction, selectedEmojis: Set<String> = [], imagePackProvider: ImagePackProviderProtocol? = nil, userSettings: UserSettings = .mock()) {
+    private mutating func setupViewModel(mode: ExpressionPickerScreenMode = .reaction,
+                                         selectedEmojis: Set<String> = [],
+                                         imagePackProvider: ImagePackProviderProtocol? = nil,
+                                         emojiProvider: EmojiProviderProtocol? = nil,
+                                         userSettings: UserSettings = .mock()) {
         let (stream, continuation) = AsyncStream<ExpressionPickerItem>.makeStream()
         expressionPickerStream = stream
         
         viewModel = ExpressionPickerScreenViewModel(mode: mode,
                                                     selectedEmojis: selectedEmojis,
-                                                    emojiProvider: EmojiProvider(userSettings: userSettings),
+                                                    emojiProvider: emojiProvider ?? EmojiProvider(userSettings: userSettings),
                                                     imagePackProvider: imagePackProvider,
                                                     continuation: continuation)
+    }
+    
+    private func makeEmojiProvider(userEmotes: String) -> EmojiProvider {
+        let clientProxy = ClientProxyMock(.init())
+        clientProxy.accountDataEventTypeClosure = { eventType in
+            eventType == "im.ponies.user_emotes" ? .success(userEmotes) : .success(nil)
+        }
+        return EmojiProvider(customEmojiLoader: ImagePackEmojiLoader(clientProxy: clientProxy), userSettings: .mock())
     }
     
     private func makeCustomImage(_ shortcode: String) throws -> ImagePack.Image {
