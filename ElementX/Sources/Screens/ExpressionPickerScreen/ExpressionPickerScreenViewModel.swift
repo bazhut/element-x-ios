@@ -59,8 +59,8 @@ class ExpressionPickerScreenViewModel: ExpressionPickerScreenViewModelType, Expr
     
     // MARK: - Private
     
-    /// Shows the frequently used emojis and images first, then the image packs, then the emoji categories.
-    /// Stickers only show their packs.
+    /// Shows the frequently used emojis and images first, then the room's image packs, then the user's custom emoji packs,
+    /// then the emoji categories. Stickers only show the room's sticker packs.
     private func updateCategories() async {
         let searchString = searchString
         guard state.mode != .sticker else {
@@ -70,7 +70,9 @@ class ExpressionPickerScreenViewModel: ExpressionPickerScreenViewModelType, Expr
         
         let emojiCategories = await emojiProvider.categories(searchString: searchString)
             .filter { $0.id != EmojiCategory.frequentlyUsedCategoryIdentifier }
-        let categories = filter(imagePacks: imagePacks, searchString: searchString) + convert(emojiCategories: emojiCategories)
+        let roomPacks = filter(imagePacks: imagePacks, searchString: searchString)
+        let roomPackKeys = Set(roomPacks.flatMap(\.emojis).map(\.item.key))
+        let categories = roomPacks + convert(emojiCategories: emojiCategories, excludingKeys: roomPackKeys)
         
         let itemsByKey = Dictionary(categories.flatMap(\.emojis).map { ($0.item.key, $0.item) }) { first, _ in first }
         let frequentlyUsed = emojiProvider.frequentlyUsedSystemEmojis().prefix(20).compactMap { key in
@@ -108,14 +110,32 @@ class ExpressionPickerScreenViewModel: ExpressionPickerScreenViewModelType, Expr
         }
     }
     
-    private func convert(emojiCategories: [EmojiCategory]) -> [ExpressionPickerEmojiCategoryViewData] {
+    /// Converts the emoji provider's categories, which include the user's custom emoji packs, skipping the custom emojis
+    /// whose key is in `excludingKeys` as they're already offered by the room's packs.
+    private func convert(emojiCategories: [EmojiCategory], excludingKeys: Set<String>) -> [ExpressionPickerEmojiCategoryViewData] {
         emojiCategories.compactMap { emojiCategory in
             let emojisViewData: [ExpressionPickerEmojiViewData] = emojiCategory.emojis.compactMap { emojiItem in
-                ExpressionPickerEmojiViewData(id: "\(emojiCategory.id)-\(emojiItem.id)", item: .emoji(emojiItem.unicode))
+                guard let item = pickerItem(for: emojiItem), !excludingKeys.contains(item.key) else { return nil }
+                return ExpressionPickerEmojiViewData(id: "\(emojiCategory.id)-\(emojiItem.id)", item: item)
             }
             
-            return ExpressionPickerEmojiCategoryViewData(id: emojiCategory.id, emojis: emojisViewData)
+            guard !emojisViewData.isEmpty else { return nil }
+            
+            let customName = emojiCategory.id.hasPrefix(EmojiCategory.customEmojiCategoryIdentifierPrefix) ? emojiCategory.name ?? L10n.a11yCustomEmoji : nil
+            return ExpressionPickerEmojiCategoryViewData(id: emojiCategory.id, emojis: emojisViewData, customName: customName)
         }
+    }
+    
+    private func pickerItem(for emojiItem: EmojiItem) -> ExpressionPickerItem? {
+        guard let imageURL = emojiItem.imageURL else { return .emoji(emojiItem.unicode) }
+        // A status is plain text, so it can't hold a custom emoji.
+        guard state.mode == .reaction else { return nil }
+        
+        // Pack images carry no mimetype, so hint `image/gif` to take LoadableImage's animated path.
+        // Kingfisher sniffs the actual format, so static images still render.
+        guard let mediaSource = try? MediaSourceProxy(url: imageURL, mimeType: "image/gif") else { return nil }
+        let shortcode = emojiItem.shortcodes.first ?? emojiItem.label
+        return .customImage(ImagePack.Image(shortcode: shortcode, body: emojiItem.keywords.first ?? shortcode, mediaSource: mediaSource))
     }
     
     private func selectEmoji(_ emoji: ExpressionPickerEmojiViewData) {

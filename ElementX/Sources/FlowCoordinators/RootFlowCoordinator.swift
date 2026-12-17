@@ -65,7 +65,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         case remoteLogoutFlow(previousState: PresentedState?)
         
         /// The call screen is shown full screen on the overlay, or when minimized stays on the
-        /// overlay but is hidden, in picture in picture or the system's call window.
+        /// overlay but is hidden, in picture in picture or, for a native call, behind the call bar.
         case callScreen(PresentedCallScreen, isMinimized: Bool, previousState: PresentedState?)
     }
     
@@ -441,8 +441,9 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
                 guard let callScreen = toState.presented?.callScreen else {
                     fatalError("The call screen is missing.")
                 }
-                minimizeCallScreen(isNative: callScreen.isNative)
+                minimizeCallScreen(callScreen)
             case (_, .restoreCallScreen, _):
+                navigationRootCoordinator.setMinimizedOverlayBar(nil)
                 navigationRootCoordinator.setOverlayPresentationMode(.fullScreen)
             case (_, .dismissCallScreen, _):
                 dismissCallScreen()
@@ -663,7 +664,9 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
                                                   availableSessionsPublisher: userSessionManager.sessionsPublisher.map { $0.map(UserSessionDetails.init) },
                                                   bugReportService: bugReportService,
                                                   timelineControllerFactory: TimelineControllerFactory(userSettings: userSession.userSettings),
-                                                  emojiProvider: EmojiProvider(userSettings: userSession.userSettings),
+                                                  emojiProvider: EmojiProvider(customEmojiLoader: ImagePackEmojiLoader(clientProxy: userSession.clientProxy,
+                                                                                                                       sharedPackSource: SharedEmojiPackSource(url: appSettings.sharedEmojiPackURL)),
+                                                                               userSettings: userSession.userSettings),
                                                   linkMetadataProvider: LinkMetadataProvider(userSession: userSession),
                                                   appMediator: appMediator,
                                                   analytics: analyticsService,
@@ -1060,6 +1063,7 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
             presentNativeCallScreen(userSession: request.userSession)
         }
         
+        navigationRootCoordinator.setMinimizedOverlayBar(nil)
         navigationRootCoordinator.setOverlayPresentationMode(.fullScreen)
     }
     
@@ -1124,8 +1128,8 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
         appMediator.windowManager.registerCoordinator(coordinator, flowCoordinator: nil, forWindowType: .call)
     }
     
-    private func minimizeCallScreen(isNative: Bool) {
-        if !isNative {
+    private func minimizeCallScreen(_ callScreen: PresentedCallScreen) {
+        if !callScreen.isNative {
             guard let callScreenPictureInPictureController else {
                 MXLog.warning("Picture in picture isn't available, dismissing the call screen.")
                 stateMachine.tryEvent(.dismissCallScreen)
@@ -1139,12 +1143,36 @@ class RootFlowCoordinator: FlowCoordinatorProtocol {
             }
         }
         
+        navigationRootCoordinator.setMinimizedOverlayBar(callBar(for: callScreen))
         navigationRootCoordinator.setOverlayPresentationMode(.minimized)
+    }
+    
+    /// The bar leading back to a minimized native call. A web view call minimizes to picture in picture instead.
+    private func callBar(for callScreen: PresentedCallScreen) -> AnyView? {
+        guard callScreen.isNative,
+              let controller = userSessionManager.session(for: callScreen.userID)?.elementCallService.nativeCallController else {
+            return nil
+        }
+        
+        return AnyView(NativeCallInProgressBar(controller: controller) { [weak self] in
+            self?.returnToMinimizedCall(callScreen)
+        })
+    }
+    
+    private func returnToMinimizedCall(_ callScreen: PresentedCallScreen) {
+        guard stateMachine.state.presented?.callScreen == callScreen,
+              stateMachine.state.presented?.isCallScreenMinimized == true else {
+            return
+        }
+        
+        userSessionManager.session(for: callScreen.userID)?.elementCallService.restoreNativeCall()
+        stateMachine.tryEvent(.restoreCallScreen)
     }
     
     private func dismissCallScreen() {
         callScreenCancellable = nil
         callScreenPictureInPictureController = nil
+        navigationRootCoordinator.setMinimizedOverlayBar(nil)
         navigationRootCoordinator.setOverlayCoordinator(nil)
     }
     
