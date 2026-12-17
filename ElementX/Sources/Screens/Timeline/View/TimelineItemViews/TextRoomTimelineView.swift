@@ -10,7 +10,7 @@ import Foundation
 import OrderedCollections
 import SwiftUI
 
-struct TextRoomTimelineView: View, TextBasedRoomTimelineViewProtocol {
+struct TextRoomTimelineView: View {
     static let maxLinkPreviewsToRender = 2
     
     @Environment(\.timelineContext) private var context
@@ -160,7 +160,7 @@ struct TextRoomTimelineView_Previews: PreviewProvider, TestablePreview {
     }
     
     private static func itemWith(html: String, timestamp: Date, isOutgoing: Bool, senderId: String) -> TextRoomTimelineItem {
-        let builder = AttributedStringBuilder(cacheKey: "preview", mentionBuilder: MentionBuilder())
+        let builder = AttributedStringBuilder(cacheKey: "preview", mentionBuilder: MentionBuilder(), permalinkBuilder: .mock)
         let attributedString = builder.fromHTML(html)
         
         return TextRoomTimelineItem(id: .randomEvent,

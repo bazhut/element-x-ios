@@ -25,7 +25,7 @@ struct JoinedRoomProxyTests {
         
         setMembers([.mock(userID: "@alice:matrix.org", displayName: "Alicia")])
         let renamedMembers = deferFulfillment(roomProxy.membersPublisher.map { $0.map(\.displayName) }) { $0 == ["Alicia"] }
-        subscribedRoom.memberChangesListener.onChange()
+        subscribedRoom.membersUpdatesListener.onUpdate()
         try await renamedMembers.fulfill()
         
         let typingAfterRename = deferFulfillment(roomProxy.typingMembersPublisher) { $0 == ["Alicia"] }
@@ -45,7 +45,7 @@ struct JoinedRoomProxyTests {
         let syncedReadsBefore = room.membersFetchingGlobalProfilesCallsCount
         
         let republished = deferFailure(subscribedRoom.proxy.membersPublisher.dropFirst().map { $0.map(\.userID) }, timeout: .seconds(1)) { _ in true }
-        subscribedRoom.memberChangesListener.onChange()
+        subscribedRoom.membersUpdatesListener.onUpdate()
         try await republished.fulfill()
         
         #expect(room.membersNoSyncCallsCount == storeReadsBefore + 1)
@@ -62,6 +62,33 @@ struct JoinedRoomProxyTests {
         #expect(try await typingMembers.fulfill() == ["@bob:matrix.org", "@carol:matrix.org"])
     }
     
+    @Test("Room permalinks are generated as the configured permalink type",
+          arguments: [(PermalinkType.matrixTo, "https://matrix.to/#/!room:matrix.org"),
+                      (.uri, "matrix:roomid/room:matrix.org")])
+    func roomPermalink(type: PermalinkType, expectedURL: String) async throws {
+        room.matrixToPermalinkReturnValue = "https://matrix.to/#/!room:matrix.org"
+        room.matrixPermalinkJoinReturnValue = "matrix:roomid/room:matrix.org"
+        let roomProxy = try await makeSubscribedRoom(members: [], permalinkType: type).proxy
+        
+        let permalink = try await roomProxy.permalink().get()
+        
+        #expect(permalink.absoluteString == expectedURL)
+        #expect(!room.matrixPermalinkJoinReceivedInvocations.contains(true))
+    }
+    
+    @Test("Event permalinks are generated as the configured permalink type",
+          arguments: [(PermalinkType.matrixTo, "https://matrix.to/#/!room:matrix.org/$event"),
+                      (.uri, "matrix:roomid/room:matrix.org/e/event")])
+    func eventPermalink(type: PermalinkType, expectedURL: String) async throws {
+        room.matrixToEventPermalinkEventIdReturnValue = "https://matrix.to/#/!room:matrix.org/$event"
+        room.matrixEventPermalinkEventIdReturnValue = "matrix:roomid/room:matrix.org/e/event"
+        let roomProxy = try await makeSubscribedRoom(members: [], permalinkType: type).proxy
+        
+        let permalink = try await roomProxy.eventPermalink("$event").get()
+        
+        #expect(permalink.absoluteString == expectedURL)
+    }
+    
     // MARK: - Helpers
     
     private enum TestError: Error {
@@ -70,11 +97,14 @@ struct JoinedRoomProxyTests {
     
     private struct SubscribedRoom {
         let proxy: JoinedRoomProxy
-        let memberChangesListener: RoomMembersChangesListener
+        let membersUpdatesListener: RoomMembersUpdatesListener
         let typingListener: TypingNotificationsListener
     }
     
-    private func makeSubscribedRoom(members: [RoomMember]) async throws -> SubscribedRoom {
+    private func makeSubscribedRoom(members: [RoomMember], permalinkType: PermalinkType? = nil) async throws -> SubscribedRoom {
+        let userSettings = UserSettings.mock()
+        userSettings.app.permalinkType = permalinkType
+        
         setMembers(members)
         room.idReturnValue = "!room:matrix.org"
         room.roomInfoReturnValue = .mock(id: "!room:matrix.org")
@@ -84,10 +114,11 @@ struct JoinedRoomProxyTests {
         room.encryptionStateReturnValue = .notEncrypted
         room.subscribeToRoomInfoUpdatesListenerReturnValue = TaskHandleSDKMock()
         room.subscribeToKnockRequestsListenerReturnValue = TaskHandleSDKMock()
+        room.subscribeToEffectiveRetentionListenerReturnValue = TaskHandleSDKMock()
         
         let roomProxy = try await JoinedRoomProxy(roomListService: RoomListServiceSDKMock(),
                                                   room: room,
-                                                  userSettings: UserSettings.mock(),
+                                                  userSettings: userSettings,
                                                   analyticsService: AnalyticsServiceMock(.init()),
                                                   eventStringBuilder: makeEventStringBuilder())
         
@@ -95,7 +126,7 @@ struct JoinedRoomProxyTests {
         try await loadedMembers.fulfill()
         
         await waitForConfirmation("Subscribed to member changes and typing notifications", expectedCount: 2, timeout: .seconds(10)) { confirmation in
-            room.subscribeToMembersChangesListenerClosure = { _ in
+            room.subscribeToMembersUpdatesListenerClosure = { _ in
                 confirmation()
                 return TaskHandleSDKMock()
             }
@@ -107,7 +138,7 @@ struct JoinedRoomProxyTests {
         }
         
         return try SubscribedRoom(proxy: roomProxy,
-                                  memberChangesListener: #require(room.subscribeToMembersChangesListenerReceivedListener),
+                                  membersUpdatesListener: #require(room.subscribeToMembersUpdatesListenerReceivedListener),
                                   typingListener: #require(room.subscribeToTypingNotificationsListenerReceivedListener))
     }
     
@@ -125,7 +156,7 @@ struct JoinedRoomProxyTests {
     }
     
     private func makeEventStringBuilder() -> RoomEventStringBuilder {
-        let attributedStringBuilder = AttributedStringBuilder(mentionBuilder: MentionBuilder())
+        let attributedStringBuilder = AttributedStringBuilder(mentionBuilder: MentionBuilder(), permalinkBuilder: .mock)
         return RoomEventStringBuilder(stateEventStringBuilder: RoomStateEventStringBuilder(userID: "@me:matrix.org"),
                                       messageEventStringBuilder: RoomMessageEventStringBuilder(attributedStringBuilder: attributedStringBuilder,
                                                                                                style: .senderPrefixed),

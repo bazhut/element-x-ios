@@ -423,6 +423,10 @@ extension AccessibilityTests {
         try await performAccessibilityAudit(named: "MultiAccountAnnouncementView_Previews")
     }
 
+    func testMultiAccountLimitScreen() async throws {
+        try await performAccessibilityAudit(named: "MultiAccountLimitScreen_Previews")
+    }
+
     func testNoticeRoomTimelineView() async throws {
         try await performAccessibilityAudit(named: "NoticeRoomTimelineView_Previews")
     }
@@ -453,6 +457,10 @@ extension AccessibilityTests {
 
     func testPaginationIndicatorRoomTimelineView() async throws {
         try await performAccessibilityAudit(named: "PaginationIndicatorRoomTimelineView_Previews")
+    }
+
+    func testPermalinkAccountSelectionScreen() async throws {
+        try await performAccessibilityAudit(named: "PermalinkAccountSelectionScreen_Previews")
     }
 
     func testPillViewOnBubble() async throws {

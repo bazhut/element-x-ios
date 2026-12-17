@@ -72,6 +72,7 @@ final nonisolated class AppSettings: @unchecked Sendable {
                   historySharingDetailsURL: URL,
                   elementWebHosts: [String],
                   accountProvisioningHost: String,
+                  defaultPermalinkType: PermalinkType,
                   bugReportApplicationID: String,
                   analyticsTermsURL: URL?,
                   bundledMapTilerConfiguration: MapTilerConfiguration) {
@@ -93,6 +94,7 @@ final nonisolated class AppSettings: @unchecked Sendable {
         self.historySharingDetailsURL = historySharingDetailsURL
         self.elementWebHosts = elementWebHosts
         self.accountProvisioningHost = accountProvisioningHost
+        self.defaultPermalinkType = defaultPermalinkType
         self.bugReportApplicationID = bugReportApplicationID
         self.analyticsTermsURL = analyticsTermsURL
         self.bundledMapTilerConfiguration = bundledMapTilerConfiguration
@@ -187,6 +189,11 @@ final nonisolated class AppSettings: @unchecked Sendable {
         }
     }
     
+    /// The type of permalinks the app generates, both internally and externally.
+    ///
+    /// Can be overridden by the ``permalinkType`` feature flag.
+    private(set) var defaultPermalinkType = PermalinkType.matrixTo
+    
     // MARK: - Security
     
     /// The app must be locked with a PIN code as part of the authentication flow.
@@ -225,6 +232,13 @@ final nonisolated class AppSettings: @unchecked Sendable {
     ///
     /// **Note:** Setting this to false doesn't prevent someone from creating an account when the selected homeserver's MAS allows registration.
     let showCreateAccountButton = true
+    
+    /// The maximum number of simultaneous user sessions that the app allows.
+    let multiAccountUserSessionLimit = 5
+    /// The ``multiAccountUserSessionLimit``, or 1 when the ``multiAccountEnabled`` feature flag is off.
+    var multiAccountEffectiveUserSessionLimit: Int {
+        multiAccountEnabled ? multiAccountUserSessionLimit : 1
+    }
     
     // MARK: - Notifications
     
@@ -434,6 +448,10 @@ final nonisolated class AppSettings: @unchecked Sendable {
     /// Lets it snow on top of the whole app.
     @UserPreference(defaultValue: false)
     var snowEnabled: Bool
+    
+    /// A feature flag that overrides ``defaultPermalinkType`` when set.
+    @UserPreference
+    var permalinkType: PermalinkType?
     
     init(store: UserDefaultsProtocol) {
         self.store = store

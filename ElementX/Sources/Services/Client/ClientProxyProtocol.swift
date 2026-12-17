@@ -222,6 +222,9 @@ protocol ClientProxyProtocol: AnyObject {
     
     func roomForIdentifier(_ identifier: String) async -> RoomProxyType?
     
+    /// Whether the user has joined the given room, read from the store without waiting for the room list to load.
+    func hasJoinedRoom(_ roomID: String) -> Bool
+    
     func roomPreviewForIdentifier(_ identifier: String, via: [String]) async -> Result<RoomPreviewProxyProtocol, ClientProxyError>
     
     func roomSummaryForIdentifier(_ identifier: String) -> RoomSummary?
@@ -271,8 +274,6 @@ protocol ClientProxyProtocol: AnyObject {
     
     @discardableResult func clearCaches() async -> Result<Void, ClientProxyError>
     
-    @discardableResult func optimizeStores() async -> Result<Void, ClientProxyError>
-    
     @discardableResult func markAllRoomsAsRead() async -> Result<Void, ClientProxyError>
     
     func storeSizes() async -> Result<StoreSizes, ClientProxyError>
@@ -317,6 +318,10 @@ protocol ClientProxyProtocol: AnyObject {
     
     func setTimelineMediaVisibility(_ value: TimelineMediaVisibility) async -> Result<Void, ClientProxyError>
     func setHideInviteAvatars(_ value: Bool) async -> Result<Void, ClientProxyError>
+    
+    // MARK: - Retention
+    
+    func fetchRetentionConfiguration() async -> Result<Void, ClientProxyError>
     
     // MARK: - Presence
     

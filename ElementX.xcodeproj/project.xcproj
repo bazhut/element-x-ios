@@ -74,7 +74,7 @@
       "kind": "remote",
       "repository": "https://github.com/apple/swift-collections",
       "version": {
-        "version": "1.7.6",
+        "version": "1.7.7",
       },
     }, {
       "kind": "remote",
@@ -104,7 +104,7 @@
       "kind": "remote",
       "repository": "https://github.com/element-hq/element-call-swift",
       "version": {
-        "version": "0.30.1",
+        "version": "0.30.2",
       },
     }, {
       "kind": "remote",
@@ -134,7 +134,7 @@
       "kind": "remote",
       "repository": "https://github.com/onevcat/Kingfisher",
       "version": {
-        "version": "8.16.0",
+        "version": "8.17.1",
       },
     }, {
       "kind": "remote",
@@ -164,7 +164,7 @@
       "kind": "remote",
       "repository": "https://github.com/element-hq/matrix-rust-components-swift",
       "version": {
-        "version": "26.12.04",
+        "version": "26.12.17",
       },
     }, {
       "kind": "remote",
@@ -176,7 +176,7 @@
       "kind": "remote",
       "repository": "https://github.com/getsentry/sentry-apple-binaries",
       "version": {
-        "version": "9.36.0",
+        "version": "9.36.1",
       },
     }, {
       "kind": "remote",
@@ -200,7 +200,7 @@
       "kind": "remote",
       "repository": "https://github.com/scinfu/SwiftSoup.git",
       "version": {
-        "version": "2.14.4",
+        "version": "2.14.8",
       },
     }, {
       "kind": "remote",
@@ -358,6 +358,13 @@
                         "ShareExtension/compile-sources",
                       ],
                     }, {
+                      "path": "PermalinkType.swift",
+                      "target-membership": [
+                        "ElementX/compile-sources",
+                        "NSE/compile-sources",
+                        "ShareExtension/compile-sources",
+                      ],
+                    }, {
                       "path": "RageshakeConfiguration.swift",
                       "target-membership": [
                         "ElementX/compile-sources",
@@ -491,6 +498,12 @@
                     { "path": "AppLockServiceProtocol.swift", "target-membership": [ "ElementX/compile-sources" ] },
                     { "path": "AppLockTimer.swift", "target-membership": [ "ElementX/compile-sources" ] },
                     { "path": "LAContextMock.swift", "target-membership": [ "ElementX/compile-sources" ] },
+                  ],
+                }, {
+                  "kind": "group",
+                  "path": "AppRoute",
+                  "children": [
+                    { "path": "PendingAppRouteService.swift", "target-membership": [ "ElementX/compile-sources" ] },
                   ],
                 }, {
                   "kind": "group",
@@ -793,6 +806,18 @@
                     { "path": "RoomNotificationModeProxy.swift", "target-membership": [ "ElementX/compile-sources" ] },
                     { "path": "RoomNotificationSettingsProxy.swift", "target-membership": [ "ElementX/compile-sources" ] },
                     { "path": "RoomNotificationSettingsProxyProtocol.swift", "target-membership": [ "ElementX/compile-sources" ] },
+                  ],
+                }, {
+                  "kind": "group",
+                  "path": "Permalinks",
+                  "children": [
+                    {
+                      "path": "PermalinkBuilder.swift",
+                      "target-membership": [
+                        "ElementX/compile-sources",
+                        "NSE/compile-sources",
+                      ],
+                    },
                   ],
                 }, {
                   "kind": "group",
@@ -1755,6 +1780,22 @@
                   ],
                 }, {
                   "kind": "group",
+                  "path": "MultiAccountLimitScreen",
+                  "children": [
+                    { "path": "MultiAccountLimitScreenCoordinator.swift", "target-membership": [ "ElementX/compile-sources" ] },
+                    { "path": "MultiAccountLimitScreenModels.swift", "target-membership": [ "ElementX/compile-sources" ] },
+                    { "path": "MultiAccountLimitScreenViewModel.swift", "target-membership": [ "ElementX/compile-sources" ] },
+                    { "path": "MultiAccountLimitScreenViewModelProtocol.swift", "target-membership": [ "ElementX/compile-sources" ] },
+                    {
+                      "kind": "group",
+                      "path": "View",
+                      "children": [
+                        { "path": "MultiAccountLimitScreen.swift", "target-membership": [ "ElementX/compile-sources" ] },
+                      ],
+                    },
+                  ],
+                }, {
+                  "kind": "group",
                   "path": "NativeCallScreen",
                   "children": [
                     { "path": "NativeCallScreenCoordinator.swift", "target-membership": [ "ElementX/compile-sources" ] },
@@ -1853,6 +1894,22 @@
                   "children": [
                     { "path": "PlaceholderScreenCoordinator.swift", "target-membership": [ "ElementX/compile-sources" ] },
                     { "path": "SplashScreenCoordinator.swift", "target-membership": [ "ElementX/compile-sources" ] },
+                  ],
+                }, {
+                  "kind": "group",
+                  "path": "PermalinkAccountSelectionScreen",
+                  "children": [
+                    { "path": "PermalinkAccountSelectionScreenCoordinator.swift", "target-membership": [ "ElementX/compile-sources" ] },
+                    { "path": "PermalinkAccountSelectionScreenModels.swift", "target-membership": [ "ElementX/compile-sources" ] },
+                    { "path": "PermalinkAccountSelectionScreenViewModel.swift", "target-membership": [ "ElementX/compile-sources" ] },
+                    { "path": "PermalinkAccountSelectionScreenViewModelProtocol.swift", "target-membership": [ "ElementX/compile-sources" ] },
+                    {
+                      "kind": "group",
+                      "path": "View",
+                      "children": [
+                        { "path": "PermalinkAccountSelectionScreen.swift", "target-membership": [ "ElementX/compile-sources" ] },
+                      ],
+                    },
                   ],
                 }, {
                   "kind": "group",
@@ -2754,7 +2811,6 @@
                             { "path": "SeparatorRoomTimelineView.swift", "target-membership": [ "ElementX/compile-sources" ] },
                             { "path": "StateRoomTimelineView.swift", "target-membership": [ "ElementX/compile-sources" ] },
                             { "path": "StickerRoomTimelineView.swift", "target-membership": [ "ElementX/compile-sources" ] },
-                            { "path": "TextBasedRoomTimelineViewProtocol.swift", "target-membership": [ "ElementX/compile-sources" ] },
                             { "path": "TextRoomTimelineView.swift", "target-membership": [ "ElementX/compile-sources" ] },
                             { "path": "TimelineStartRoomTimelineView.swift", "target-membership": [ "ElementX/compile-sources" ] },
                             { "path": "UnsupportedRoomTimelineView.swift", "target-membership": [ "ElementX/compile-sources" ] },
@@ -2806,7 +2862,6 @@
                 { "path": "BlurHashEncode.swift", "target-membership": [ "ElementX/compile-sources" ] },
                 { "path": "CallIntent.swift", "target-membership": [ "ElementX/compile-sources" ] },
                 { "path": "CancellableTask.swift", "target-membership": [ "ElementX/compile-sources" ] },
-                { "path": "Consumable.swift", "target-membership": [ "ElementX/compile-sources" ] },
                 {
                   "path": "CurrentValuePublisher.swift",
                   "target-membership": [
@@ -2814,7 +2869,9 @@
                     "NSE/compile-sources",
                     "ShareExtension/compile-sources",
                   ],
-                }, {
+                },
+                { "path": "DurationFormatStyle.swift", "target-membership": [ "ElementX/compile-sources" ] },
+                {
                   "path": "ExpiringTaskRunner.swift",
                   "target-membership": [
                     "ElementX/compile-sources",
@@ -3264,7 +3321,6 @@
                         { "path": "RoomAvatarImage.swift", "target-membership": [ "ElementX/compile-sources" ] },
                         { "path": "RoomHeaderView.swift", "target-membership": [ "ElementX/compile-sources" ] },
                         { "path": "RoomInviterLabel.swift", "target-membership": [ "ElementX/compile-sources" ] },
-                        { "path": "RoundedCornerShape.swift", "target-membership": [ "ElementX/compile-sources" ] },
                         { "path": "SelectedItemsCarousel.swift", "target-membership": [ "ElementX/compile-sources" ] },
                         { "path": "SFNumberedListView.swift", "target-membership": [ "ElementX/compile-sources" ] },
                         { "path": "SnapshotableGlassEffect.swift", "target-membership": [ "ElementX/compile-sources" ] },
@@ -4072,6 +4128,7 @@
             { "path": "DeactivateAccountScreenViewModelTests.swift", "target-membership": [ "UnitTests/compile-sources" ] },
             { "path": "DeclineAndBlockScreenViewModelTests.swift", "target-membership": [ "UnitTests/compile-sources" ] },
             { "path": "DeferredFulfillmentTests.swift", "target-membership": [ "UnitTests/compile-sources" ] },
+            { "path": "DurationFormatStyleTests.swift", "target-membership": [ "UnitTests/compile-sources" ] },
             { "path": "EditRoomAddressScreenViewModelTests.swift", "target-membership": [ "UnitTests/compile-sources" ] },
             { "path": "ElementCallManagerTests.swift", "target-membership": [ "UnitTests/compile-sources" ] },
             { "path": "ElementCallServiceTests.swift", "target-membership": [ "UnitTests/compile-sources" ] },
@@ -4124,6 +4181,9 @@
             { "path": "NotificationToneManagerTests.swift", "target-membership": [ "UnitTests/compile-sources" ] },
             { "path": "NSItemProviderTests.swift", "target-membership": [ "UnitTests/compile-sources" ] },
             { "path": "OnboardingFlowCoordinatorTests.swift", "target-membership": [ "UnitTests/compile-sources" ] },
+            { "path": "PendingAppRouteServiceTests.swift", "target-membership": [ "UnitTests/compile-sources" ] },
+            { "path": "PermalinkAccountSelectionScreenViewModelTests.swift", "target-membership": [ "UnitTests/compile-sources" ] },
+            { "path": "PermalinkBuilderTests.swift", "target-membership": [ "UnitTests/compile-sources" ] },
             { "path": "PermalinkTests.swift", "target-membership": [ "UnitTests/compile-sources" ] },
             { "path": "PillContextTests.swift", "target-membership": [ "UnitTests/compile-sources" ] },
             { "path": "PinnedEventsBannerStateTests.swift", "target-membership": [ "UnitTests/compile-sources" ] },
@@ -5546,7 +5606,7 @@
     "IS_NIGHTLY_BUILD": "NO",
     "KEYCHAIN_ACCESS_GROUP_IDENTIFIER": "$(DEVELOPMENT_TEAM).$(BASE_BUNDLE_IDENTIFIER)",
     "MACOSX_DEPLOYMENT_TARGET": "14.5",
-    "MARKETING_VERSION": "26.12.1",
+    "MARKETING_VERSION": "26.12.4",
     "MTL_ENABLE_DEBUG_INFO[config=Debug]": "INCLUDE_SOURCE",
     "MTL_ENABLE_DEBUG_INFO[config=Release]": "NO",
     "MTL_FAST_MATH": "YES",

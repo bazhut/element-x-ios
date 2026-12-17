@@ -33,7 +33,6 @@ class ClientProxy: ClientProxyProtocol {
     // periphery: ignore - only for retain
     private var syncServiceStateUpdateTaskHandle: TaskHandle?
     
-    // periphery:ignore - required for instance retention in the rust codebase
     private var userProfileListenerTaskHandle: TaskHandle?
     
     // periphery:ignore - required for instance retention in the rust codebase
@@ -184,7 +183,9 @@ class ClientProxy: ClientProxyProtocol {
         searchService = SearchServiceProxy(searchService: client.searchService(),
                                            timelineItemFactory: RoomTimelineItemFactory(userID: searchUserID,
                                                                                         attributedStringBuilder: AttributedStringBuilder(cacheKey: "search",
-                                                                                                                                         mentionBuilder: PlainMentionBuilder(), rendersEmoticonsAsImages: false),
+                                                                                                                                         mentionBuilder: PlainMentionBuilder(),
+                                                                                                                                         permalinkBuilder: PermalinkBuilder(userSettings: userSettings),
+                                                                                                                                         rendersEmoticonsAsImages: false),
                                                                                         stateEventStringBuilder: RoomStateEventStringBuilder(userID: searchUserID)))
         
         capabilities = HomeserverCapabilitiesProxy(underlyingCapabilities: client.homeserverCapabilities())
@@ -599,6 +600,15 @@ class ClientProxy: ClientProxyProtocol {
         }
     }
     
+    func hasJoinedRoom(_ roomID: String) -> Bool {
+        do {
+            return try client.getRoom(roomId: roomID)?.membership() == .joined
+        } catch {
+            MXLog.error("Failed checking membership of room: \(roomID), with error: \(error)")
+            return false
+        }
+    }
+    
     func roomSummaryForIdentifier(_ identifier: String) -> RoomSummary? {
         staticRoomSummaryProvider.roomListPublisher.value.first { $0.id == identifier }
     }
@@ -825,15 +835,6 @@ class ClientProxy: ClientProxyProtocol {
         }
     }
     
-    func optimizeStores() async -> Result<Void, ClientProxyError> {
-        do {
-            return try await .success(client.optimizeStores())
-        } catch {
-            MXLog.error("Failed optimizing client stores with error: \(error)")
-            return .failure(.sdkError(error))
-        }
-    }
-    
     func markAllRoomsAsRead() async -> Result<Void, ClientProxyError> {
         do {
             return try await .success(client.markAllRoomsAsRead())
@@ -988,6 +989,18 @@ class ClientProxy: ClientProxyProtocol {
             return .success(())
         } catch {
             MXLog.error("Failed to set hide invite avatars: \(error)")
+            return .failure(.sdkError(error))
+        }
+    }
+    
+    // MARK: Retention
+    
+    func fetchRetentionConfiguration() async -> Result<Void, ClientProxyError> {
+        do {
+            _ = try await client.fetchRetentionConfiguration()
+            return .success(())
+        } catch {
+            MXLog.error("Failed fetching retention configuration with error: \(error)")
             return .failure(.sdkError(error))
         }
     }
@@ -1491,7 +1504,9 @@ private struct ClientProxyServices {
         let roomListService = syncService.roomListService()
         
         let roomMessageEventStringBuilder = RoomMessageEventStringBuilder(attributedStringBuilder: AttributedStringBuilder(cacheKey: "roomList",
-                                                                                                                           mentionBuilder: PlainMentionBuilder(), rendersEmoticonsAsImages: false),
+                                                                                                                           mentionBuilder: PlainMentionBuilder(),
+                                                                                                                           permalinkBuilder: PermalinkBuilder(userSettings: userSettings),
+                                                                                                                           rendersEmoticonsAsImages: false),
                                                                           style: .senderPrefixed)
         
         eventStringBuilder = try RoomEventStringBuilder(stateEventStringBuilder: RoomStateEventStringBuilder(userID: client.userId()),

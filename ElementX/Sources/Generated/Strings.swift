@@ -74,6 +74,8 @@ internal nonisolated enum L10n {
   internal static func a11yGalleryVideo(_ p1: Int) -> String {
     return L10n.tr("Localizable", "a11y_gallery_video", p1)
   }
+  /// Go to the replied message
+  internal static var a11yGoToRepliedMessage: String { return L10n.tr("Localizable", "a11y_go_to_replied_message") }
   /// Hide password
   internal static var a11yHidePassword: String { return L10n.tr("Localizable", "a11y_hide_password") }
   /// Inactive
@@ -106,6 +108,8 @@ internal nonisolated enum L10n {
   }
   /// Pause
   internal static var a11yPause: String { return L10n.tr("Localizable", "a11y_pause") }
+  /// Paused
+  internal static var a11yPaused: String { return L10n.tr("Localizable", "a11y_paused") }
   /// Voice message, duration: %1$@, current position: %2$@
   internal static func a11yPausedVoiceMessage(_ p1: Any, _ p2: Any) -> String {
     return L10n.tr("Localizable", "a11y_paused_voice_message", String(describing: p1), String(describing: p2))
@@ -120,6 +124,8 @@ internal nonisolated enum L10n {
   internal static var a11yPlay: String { return L10n.tr("Localizable", "a11y_play") }
   /// Playback speed
   internal static var a11yPlaybackSpeed: String { return L10n.tr("Localizable", "a11y_playback_speed") }
+  /// Playing
+  internal static var a11yPlaying: String { return L10n.tr("Localizable", "a11y_playing") }
   /// Poll
   internal static var a11yPoll: String { return L10n.tr("Localizable", "a11y_poll") }
   /// Ended poll
@@ -192,6 +198,8 @@ internal nonisolated enum L10n {
   internal static var a11yStateExpanded: String { return L10n.tr("Localizable", "a11y_state_expanded") }
   /// Status
   internal static var a11yStatus: String { return L10n.tr("Localizable", "a11y_status") }
+  /// Jumped to newest message
+  internal static var a11yTimelineJumpedToBottom: String { return L10n.tr("Localizable", "a11y_timeline_jumped_to_bottom") }
   /// Tombstoned room
   internal static var a11yTombstonedRoom: String { return L10n.tr("Localizable", "a11y_tombstoned_room") }
   /// User menu
@@ -530,6 +538,8 @@ internal nonisolated enum L10n {
   internal static var commonChatBackup: String { return L10n.tr("Localizable", "common_chat_backup") }
   /// Chats
   internal static var commonChats: String { return L10n.tr("Localizable", "common_chats") }
+  /// Choose account
+  internal static var commonChooseAccount: String { return L10n.tr("Localizable", "common_choose_account") }
   /// Code block
   internal static var commonCodeBlock: String { return L10n.tr("Localizable", "common_code_block") }
   /// Copied to clipboard
@@ -610,6 +620,8 @@ internal nonisolated enum L10n {
   internal static var commonFileDeleted: String { return L10n.tr("Localizable", "common_file_deleted") }
   /// File saved
   internal static var commonFileSaved: String { return L10n.tr("Localizable", "common_file_saved") }
+  /// Forever
+  internal static var commonForever: String { return L10n.tr("Localizable", "common_forever") }
   /// Forward message
   internal static var commonForwardMessage: String { return L10n.tr("Localizable", "common_forward_message") }
   /// Forward to
@@ -1616,6 +1628,8 @@ internal nonisolated enum L10n {
   internal static func screenBottomSheetManageRoomMemberUnbanningUser(_ p1: Any) -> String {
     return L10n.tr("Localizable", "screen_bottom_sheet_manage_room_member_unbanning_user", String(describing: p1))
   }
+  /// Remove screenshot
+  internal static var screenBugReportA11yRemoveScreenshot: String { return L10n.tr("Localizable", "screen_bug_report_a11y_remove_screenshot") }
   /// Screenshot
   internal static var screenBugReportA11yScreenshot: String { return L10n.tr("Localizable", "screen_bug_report_a11y_screenshot") }
   /// Attach screenshot
@@ -2498,6 +2512,14 @@ internal nonisolated enum L10n {
   }
   /// You can now add multiple accounts
   internal static var screenMultiAccountAnnouncementTitle: String { return L10n.tr("Localizable", "screen_multi_account_announcement_title") }
+  /// To add another account, you first need to remove at least one existing account.
+  internal static var screenMultiAccountLimitSubtitle: String { return L10n.tr("Localizable", "screen_multi_account_limit_subtitle") }
+  /// To add another account, you first need to remove your current account.
+  internal static var screenMultiAccountLimitSubtitleDisabled: String { return L10n.tr("Localizable", "screen_multi_account_limit_subtitle_disabled") }
+  /// Plural format key: "%#@COUNT@"
+  internal static func screenMultiAccountLimitTitle(_ p1: Int) -> String {
+    return L10n.tr("Localizable", "screen_multi_account_limit_title", p1)
+  }
   /// You can change your settings later.
   internal static var screenNotificationOptinSubtitle: String { return L10n.tr("Localizable", "screen_notification_optin_subtitle") }
   /// Allow notifications and never miss a message
@@ -3068,6 +3090,8 @@ internal nonisolated enum L10n {
   internal static var screenRoomDetailsLeaveRoomTitle: String { return L10n.tr("Localizable", "screen_room_details_leave_room_title") }
   /// Media and files
   internal static var screenRoomDetailsMediaGalleryTitle: String { return L10n.tr("Localizable", "screen_room_details_media_gallery_title") }
+  /// Message retention
+  internal static var screenRoomDetailsMessageRetentionTitle: String { return L10n.tr("Localizable", "screen_room_details_message_retention_title") }
   /// Custom
   internal static var screenRoomDetailsNotificationModeCustom: String { return L10n.tr("Localizable", "screen_room_details_notification_mode_custom") }
   /// Default
@@ -3624,6 +3648,10 @@ internal nonisolated enum L10n {
   internal static var screenSessionVerificationWaitingToAcceptTitle: String { return L10n.tr("Localizable", "screen_session_verification_waiting_to_accept_title") }
   /// Add account
   internal static var screenSettingsAddAccount: String { return L10n.tr("Localizable", "screen_settings_add_account") }
+  /// Plural format key: "%#@COUNT@"
+  internal static func screenSettingsAddAccountMaxCountDescription(_ p1: Int) -> String {
+    return L10n.tr("Localizable", "screen_settings_add_account_max_count_description", p1)
+  }
   /// Adjust size
   internal static var screenSettingsMessageTextSizeAdjustSize: String { return L10n.tr("Localizable", "screen_settings_message_text_size_adjust_size") }
   /// Default text size is %1$d.
